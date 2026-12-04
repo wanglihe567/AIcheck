@@ -1,11 +1,18 @@
 .detect-page {
   min-height: 100vh;
+  height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: #f5f6f8;
-  padding: 0 16px 112px;
+  padding: 0 16px;
 }
 
 .detect-page__header {
-  padding: 24px 4px 20px;
+  flex: 0 0 auto;
+  padding: 20px 4px 14px;
 }
 
 .detect-page__title {
@@ -19,6 +26,10 @@
   margin-top: 8px;
   font-size: 13px;
   color: #8f959e;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .detect-page__loading {
@@ -28,16 +39,25 @@
 }
 
 .detect-page__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding-bottom: 16px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.detect-page__body::-webkit-scrollbar {
+  display: none;
 }
 
 .detect-page__footer {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  flex: 0 0 auto;
+  margin: 0 -16px;
   padding: 10px 16px;
   background: #fff;
   box-shadow: 0 -2px 10px rgba(31, 35, 41, 0.06);
@@ -328,6 +348,103 @@
 
 /* ---------- 第一步：双基线上传 + 交叉校验 ---------- */
 
+/* 方式切换：分段式标签，与 antd-mobile 风格保持一致 */
+.mode-tabs {
+  margin-top: 14px;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #f2f3f5;
+}
+
+.mode-tabs__item {
+  flex: 1;
+  height: 36px;
+  border-radius: 8px;
+  background: transparent;
+  color: #5c6470;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, box-shadow 0.18s;
+}
+
+.mode-tabs__item--active {
+  background: #fff;
+  color: #1677ff;
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(31, 35, 41, 0.1);
+}
+
+/* ---------- 方式二：扫一扫 ---------- */
+
+.scan-mode {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scan-mode__label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 17px;
+  color: #8f959e;
+}
+
+.scan-mode__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.scan-mode__row .adm-input {
+  flex: 1;
+  min-width: 0;
+  --font-size: 15px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.scan-mode__clear {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: #f2f3f5;
+  color: #4e5969;
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.scan-mode__clear:disabled {
+  color: #c9cdd4;
+  cursor: not-allowed;
+}
+
+.scan-mode__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scan-mode__hint {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.scan-mode__hint--ok {
+  background: #e8f7f0;
+  color: #00a870;
+}
+
 .baseline-pair {
   margin-top: 14px;
   display: flex;
@@ -360,6 +477,25 @@
   overflow: hidden;
   color: #8f959e;
   font-size: 12px;
+}
+
+/* 矮屏下降低基线占位高度，避免一屏只能看到半张卡片 */
+@media (max-height: 680px) {
+  .baseline-box__area {
+    height: 110px;
+  }
+
+  .detect-page__body {
+    gap: 12px;
+  }
+
+  .upload-card {
+    padding: 14px;
+  }
+
+  .detect-page__title {
+    font-size: 19px;
+  }
 }
 
 .baseline-box__area img {

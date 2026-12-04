@@ -27,6 +27,12 @@ export async function fetchTargetOptions(groupId: number): Promise<TargetOptions
   return { lots: res.lots || [], gtins: res.gtins || [] }
 }
 
+/** 从金蝶按任务单号拉取基线，返回本次可选的批号 / GTIN */
+export async function fetchBaselineFromKingdee(groupId: number, taskId: string): Promise<TargetOptions> {
+  const res: any = await request.post(`/groups/${groupId}/baseline-from-kingdee`, { order_no: taskId })
+  return { lots: res.lots || [], gtins: res.gtins || [] }
+}
+
 /** 上传基线照片并 AI 识别（与 PC 端同一接口）：task_order 任务单 / vendor_code 厂商代码 */
 export async function uploadBaseline(groupId: number, carrier: 'task_order' | 'vendor_code', file: File) {
   const fd = new FormData()

@@ -1,0 +1,94 @@
+.scan-enter {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #f5f6f8;
+}
+
+.scan-enter__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.scan-enter__card {
+  background: #fff;
+  border-radius: 14px;
+  padding: 20px 16px;
+  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.05);
+}
+
+.scan-enter__field {
+  margin-bottom: 20px;
+}
+
+.scan-enter__label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.scan-enter__input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.scan-enter__input-row .adm-input {
+  flex: 1;
+  --font-size: 15px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.scan-enter__clear {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: #f2f3f5;
+  color: #4e5969;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.scan-enter__clear:disabled {
+  color: #c9cdd4;
+  cursor: not-allowed;
+}
+
+/* ---------- 小屏 / 矮屏适配 ---------- */
+
+@media (max-height: 680px) {
+  .scan-enter__body {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .scan-enter__card {
+    padding: 16px 14px;
+  }
+
+  .scan-enter__field {
+    margin-bottom: 14px;
+  }
+}
+
+@media (max-width: 340px) {
+  .scan-enter__clear {
+    padding: 0 12px;
+  }
+
+  .scan-enter__input-row .adm-input {
+    --font-size: 14px;
+  }
+}

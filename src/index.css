@@ -27,3 +27,15 @@ button {
   color: #999;
   font-size: 14px;
 }
+
+/* 移动端：隐藏内容区滚动条（仍可滚动），避免在窄屏上占宽 / 显脏 */
+.mobile-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.mobile-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}

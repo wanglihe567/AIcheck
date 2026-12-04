@@ -2,8 +2,19 @@ import axios from 'axios'
 
 export const api = axios.create({ baseURL: '/' })
 
+// 获取当前 Keycloak token 的辅助函数
+// 注意：拦截器在 React 渲染之外执行，不能调用 useAuth() 等 Hook，
+// 统一从 window.__keycloak 全局实例读取（AuthProvider 初始化时挂载）
+function getKeycloakToken(): string | null {
+  const kc = (window as any).__keycloak
+  if (kc?.authenticated && kc.token) {
+    return kc.token
+  }
+  return localStorage.getItem('token')
+}
+
 api.interceptors.request.use((cfg) => {
-  const token = localStorage.getItem('token')
+  const token = getKeycloakToken() || localStorage.getItem('token')
   if (token) cfg.headers.Authorization = `Bearer ${token}`
   return cfg
 })
@@ -12,8 +23,14 @@ api.interceptors.response.use(
   (r) => r,
   (err) => {
     if (err.response?.status === 401) {
-      localStorage.clear()
-      if (!location.pathname.endsWith('/login')) location.href = '/login'
+      // 仅在确实没有有效 SSO 会话时才重新登录，避免带 token 仍 401 时形成重定向循环
+      const kc = (window as any).__keycloak
+      if (kc && !kc.authenticated) {
+        kc.login({ redirectUri: window.location.href })
+      } else if (!kc) {
+        localStorage.clear()
+        location.href = '/login'
+      }
     }
     return Promise.reject(err)
   },

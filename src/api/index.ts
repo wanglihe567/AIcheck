@@ -5,8 +5,22 @@ export const request = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api'
 })
 
+// 获取 Keycloak token 的辅助函数
+function getKeycloakToken(): string | null {
+  try {
+    // 尝试从全局 Keycloak 实例获取 token
+    const kc = (window as any).__keycloak
+    if (kc?.authenticated && kc.token) {
+      return kc.token
+    }
+  } catch (e) {
+    // 降级到 localStorage
+  }
+  return getToken()
+}
+
 request.interceptors.request.use((config) => {
-  const token = getToken()
+  const token = getKeycloakToken()
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }

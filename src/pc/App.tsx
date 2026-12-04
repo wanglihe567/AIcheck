@@ -16,7 +16,6 @@ import {
   UserOutlined,
 } from '@ant-design/icons'
 import { AuthProvider, useAuth } from './auth'
-import Login from './pages/Login'
 import Workbench from './pages/Workbench'
 import Records from './pages/Records'
 import Groups from './pages/Groups'
@@ -46,11 +45,31 @@ const CONCLUSION_META: Record<string, { color: string; text: string }> = {
 export const conclusionTag = (s: string) => CONCLUSION_META[s] || { color: 'default', text: s || '-' }
 
 function Shell() {
-  const { user, can, setUser } = useAuth()
+  const { user, can, loading, logout } = useAuth()
   const nav = useNavigate()
   const loc = useLocation()
 
-  if (!user) return <Login />
+  // 认证完全交给 Keycloak（login-required 会自动跳转 SSO），不再渲染本地登录表单。
+  // 必须等 init 完成（loading=false）才渲染业务页，否则 localStorage 恢复的 user
+  // 会让业务页在 token 就绪前发请求，导致无 token 401 → 重登录死循环
+  if (loading || !user) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999' }}>
+        正在跳转统一身份认证...
+      </div>
+    )
+  }
+
+  // 已登录但后端未授予任何业务权限：提示去 Keycloak 分配角色
+  if (!user.permissions.includes('*') && user.permissions.length === 0) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#999', padding: 24, textAlign: 'center' }}>
+        当前账号（{user.real_name || user.username}）没有任何业务权限。
+        <br />
+        请联系管理员在 Keycloak 中为该用户分配角色后重新登录。
+      </div>
+    )
+  }
 
   const menus = [
     can('batch:create') && { key: '/workbench', icon: <ExperimentOutlined />, label: '核验工作台' },
@@ -65,8 +84,8 @@ function Shell() {
   const activeMenu = loc.pathname.startsWith('/chat/') ? '/workbench' : loc.pathname
 
   const doLogout = () => {
-    setUser(null)
-    nav('/login')
+    // 走 Keycloak 登出并回跳 SSO
+    logout()
   }
 
   const pwdModal = () => {

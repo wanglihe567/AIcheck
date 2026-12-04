@@ -1,0 +1,308 @@
+.qr-scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #fff;
+}
+
+.qr-scanner__topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  padding-top: calc(12px + env(safe-area-inset-top));
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.qr-scanner__back {
+  min-width: 64px;
+  color: #fff;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qr-scanner__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.qr-scanner__placeholder {
+  min-width: 64px;
+}
+
+.qr-scanner__stage {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-scanner__video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.qr-scanner__canvas {
+  display: none;
+}
+
+.qr-scanner__mask {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 32px;
+  background: #101114;
+}
+
+.qr-scanner__tip {
+  font-size: 13px;
+  line-height: 21px;
+  color: #b8bcc4;
+  text-align: center;
+}
+
+.qr-scanner__frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 232px;
+  height: 232px;
+  transform: translate(-50%, -50%);
+  border-radius: 8px;
+  overflow: hidden;
+  /* 取景框以外压暗，形成微信扫一扫的「开窗」效果 */
+  box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.52);
+}
+
+.qr-scanner__overlay {
+  position: absolute;
+  inset: 0;
+}
+
+/* 四角取景标记（微信扫码风格） */
+.qr-scanner__corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 3px solid #1677ff;
+  border-radius: 2px;
+}
+
+.qr-scanner__corner--tl {
+  top: 0;
+  left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-top-left-radius: 10px;
+}
+
+.qr-scanner__corner--tr {
+  top: 0;
+  right: 0;
+  border-left: 0;
+  border-bottom: 0;
+  border-top-right-radius: 10px;
+}
+
+.qr-scanner__corner--bl {
+  bottom: 0;
+  left: 0;
+  border-right: 0;
+  border-top: 0;
+  border-bottom-left-radius: 10px;
+}
+
+.qr-scanner__corner--br {
+  bottom: 0;
+  right: 0;
+  border-left: 0;
+  border-top: 0;
+  border-bottom-right-radius: 10px;
+}
+
+/* 上下往返的扫描线；用伪元素做渐变尾迹，接近微信扫一扫观感 */
+.qr-scanner__laser {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(22, 119, 255, 0), #1677ff 22%, #4da3ff 50%, #1677ff 78%, rgba(22, 119, 255, 0));
+  box-shadow: 0 0 8px 1px rgba(22, 119, 255, 0.75);
+  border-radius: 2px;
+  will-change: transform;
+  animation: qr-laser 2.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.qr-scanner__laser::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  height: 46px;
+  background: linear-gradient(180deg, rgba(22, 119, 255, 0.28), rgba(22, 119, 255, 0));
+}
+
+@keyframes qr-laser {
+  0% {
+    transform: translateY(8px);
+    opacity: 0.15;
+  }
+  12% {
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(216px);
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(8px);
+    opacity: 0.15;
+  }
+}
+
+/* 用户开启「减少动态效果」时停止动画，保留静态扫描线 */
+@media (prefers-reduced-motion: reduce) {
+  .qr-scanner__laser {
+    animation: none;
+    transform: translateY(110px);
+  }
+}
+
+.qr-scanner__hint {
+  position: absolute;
+  top: calc(50% + 138px);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* 识别成功态：对勾描边动画 + 蒙层淡出 */
+.qr-scanner__success {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(0, 0, 0, 0.72);
+  animation: qr-fade-in 0.16s ease-out both;
+}
+
+.qr-scanner__success-icon {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  background: #07c160;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: qr-pop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.qr-scanner__success-icon svg {
+  width: 52px;
+  height: 52px;
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: qr-check 0.3s 0.08s ease-out forwards;
+}
+
+.qr-scanner__success-text {
+  font-size: 15px;
+  color: #fff;
+  letter-spacing: 1px;
+}
+
+@keyframes qr-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes qr-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes qr-check {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.qr-scanner__actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 12px;
+  padding: 16px 20px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  background: #101114;
+}
+
+/* 底部两个次要操作：微信风格的低调文字按钮，不抢取景区注意力 */
+.qr-scanner__action {
+  flex: 1;
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.qr-scanner__action:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.qr-scanner__action:disabled {
+  color: rgba(255, 255, 255, 0.45);
+  cursor: default;
+}
+
+.qr-scanner__fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 0 12px;
+}
+
+.qr-scanner__manual-title {
+  margin-bottom: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2329;
+  text-align: center;
+}

@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ActionSheet, Button, ImageViewer, Picker, SafeArea, SpinLoading, Tag, Toast } from 'antd-mobile'
+import { ActionSheet, Button, ImageViewer, Input, Picker, SafeArea, SpinLoading, Tag, Toast } from 'antd-mobile'
 import type { Action } from 'antd-mobile/es/components/action-sheet'
-import { fetchTargetOptions, getGroupBaseline, getSelectedGroup, uploadBaseline } from '@/api/groups'
+import QrScanner from '@/components/QrScanner'
+import {
+  fetchBaselineFromKingdee,
+  fetchTargetOptions,
+  getGroupBaseline,
+  getSelectedGroup,
+  uploadBaseline
+} from '@/api/groups'
 import { createBatch } from '@/api/batches'
 import { compressImage, validateFile } from '@/utils/image'
 import { isCanceled, pickFile, warmupWeworkSDK } from '@/utils/wework'
@@ -18,6 +25,9 @@ const ACTIONS: Action[] = [
 ]
 
 type Carrier = 'task_order' | 'vendor_code'
+
+/** 第一步初始化基线的方式：上传照片识别 / 扫一扫从金蝶拉取 */
+type InitMode = 'upload' | 'scan'
 
 /** 基线上传状态（识别字段详情不在移动端展示） */
 interface BaselineSide {
@@ -47,6 +57,14 @@ export default function Detect() {
   const [lot, setLot] = useState('')
   const [gtin, setGtin] = useState('')
   const [creating, setCreating] = useState(false)
+
+  // 第一步的方式：默认沿用原有的照片上传识别
+  const [initMode, setInitMode] = useState<InitMode>('upload')
+  // 扫一扫方式：扫码结果（任务单号）、取数中、金蝶取数是否已完成
+  const [scanCode, setScanCode] = useState('')
+  const [scanning, setScanning] = useState(false)
+  const [kingdeeLoading, setKingdeeLoading] = useState(false)
+  const [kingdeeReady, setKingdeeReady] = useState(false)
 
   useEffect(() => {
     // 预热企微 JS-SDK，保证点击时已是就绪状态（iOS 需要同步可用的通道）
@@ -98,8 +116,54 @@ export default function Detect() {
   }
 
   const bothRecognized = taskOrder.recognized && vendorCode.recognized
-  const baselineReady = bothRecognized && !!check?.ok
+  // 方式一依据照片识别结果，方式二依据金蝶取数结果
+  const lotReady = initMode === 'scan' ? kingdeeReady : taskOrder.recognized
+  const gtinReady = initMode === 'scan' ? kingdeeReady : vendorCode.recognized
+  // 方式二（扫一扫）取数成功后视为基线就绪，交叉校验不参与判定
+  const baselineReady = initMode === 'scan' ? kingdeeReady : bothRecognized && !!check?.ok
   const canCreate = !!group && !!lot && baselineReady && !creating
+
+  /** 切换第一步的方式：换方式即清空另一方式遗留的批号 / GTIN 选择 */
+  const switchMode = (mode: InitMode) => {
+    if (mode === initMode) return
+    setInitMode(mode)
+    setLot('')
+    setGtin('')
+  }
+
+  /**
+   * 方式二：确认扫码得到的任务单号后，调金蝶接口拉取基线。
+   * 返回的批号 / GTIN 直接作为第 2 步两个下拉框的选项。
+   */
+  const handleKingdeeConfirm = async () => {
+    const taskId = scanCode.trim()
+    if (!taskId) {
+      Toast.show({ content: '请先扫描或输入任务单号' })
+      return
+    }
+    if (!group) {
+      Toast.show({ icon: 'fail', content: '请先返回上一步选择数据核对组' })
+      return
+    }
+    setKingdeeLoading(true)
+    try {
+      const options = await fetchBaselineFromKingdee(group.id, taskId)
+      setLots(options.lots)
+      setGtins(options.gtins)
+      setLot((prev) => (prev && !options.lots.includes(prev) ? '' : prev))
+      setGtin((prev) => (prev && !options.gtins.includes(prev) ? '' : prev))
+      setKingdeeReady(true)
+      Toast.show({ icon: 'success', content: '已获取金蝶数据' })
+    } catch (e: any) {
+      setKingdeeReady(false)
+      Toast.show({
+        icon: 'fail',
+        content: e?.response?.data?.detail || e?.response?.data?.message || '获取金蝶数据失败，请重试'
+      })
+    } finally {
+      setKingdeeLoading(false)
+    }
+  }
 
   /** 第 2 步选择完成后：创建批次并进入 AI 核验（与 PC 同一接口、同一页面逻辑） */
   const handleCreateBatch = async () => {
@@ -147,81 +211,146 @@ export default function Detect() {
             <span className="upload-card__index">1</span>
             <div className="upload-card__titles">
               <h3 className="upload-card__title">初始化任务单 / 厂商代码</h3>
-              <p className="upload-card__desc">分别上传生产任务单与厂商代码照片，AI 识别后自动交叉校验</p>
+              <p className="upload-card__desc">可上传照片由 AI 识别，或扫一扫从金蝶直接拉取基线</p>
             </div>
           </header>
 
-          <div className="baseline-pair">
-            {sides.map(({ key, label, side }) => (
-              <div className="baseline-box" key={key}>
-                <div className="baseline-box__label">{label}</div>
-                <div
-                  className="baseline-box__area"
-                  onClick={() => {
-                    if (side.uploading) return
-                    // 有照片时点击放大预览，无照片时选择上传方式
-                    if (side.preview) setViewerCarrier(key)
-                    else setSheetCarrier(key)
-                  }}
-                >
-                  {side.uploading ? (
-                    <>
-                      {side.preview && <img src={side.preview} alt={label} />}
-                      <div className="baseline-box__mask">
-                        <SpinLoading color="white" />
-                        <span>AI 识别中…</span>
-                      </div>
-                    </>
-                  ) : side.preview ? (
-                    <>
-                      <img src={side.preview} alt={label} />
-                      {side.recognized && <span className="baseline-box__badge">识别成功</span>}
-                      <span
-                        className="baseline-box__reupload"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSheetCarrier(key)
-                        }}
-                      >
-                        重新上传
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="baseline-box__plus">+</span>
-                      <span>上传照片</span>
-                    </>
-                  )}
-                </div>
-                {side.error && <p className="baseline-box__error">{side.error}</p>}
-              </div>
-            ))}
+          {/* 方式切换：上传照片识别 / 扫一扫 */}
+          <div className="mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={initMode === 'upload'}
+              className={`mode-tabs__item${initMode === 'upload' ? ' mode-tabs__item--active' : ''}`}
+              onClick={() => switchMode('upload')}
+            >
+              照片识别
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={initMode === 'scan'}
+              className={`mode-tabs__item${initMode === 'scan' ? ' mode-tabs__item--active' : ''}`}
+              onClick={() => switchMode('scan')}
+            >
+              扫一扫
+            </button>
           </div>
 
-          {bothRecognized && (
-            <div className="baseline-check">
-              <div className="baseline-check__title">任务单 × 厂商代码 交叉校验</div>
-              <div
-                className={`baseline-check__banner ${
-                  check?.ok ? 'baseline-check__banner--ok' : 'baseline-check__banner--fail'
-                }`}
-              >
-                {check?.ok
-                  ? '交叉校验通过：任务单与厂商代码中需互相比对的字段全部一致'
-                  : '交叉校验未通过：请核对照片后重新上传'}
-              </div>
-              {(check?.results || []).map((row: any) => (
-                <div className="baseline-check__row" key={row.row_no}>
-                  <span className="baseline-check__rowno">第 {row.row_no} 行</span>
-                  <div className="baseline-check__labels">
-                    {row.labels}
-                    {row.remark && <div className="baseline-check__remark">{row.remark}</div>}
+          {initMode === 'upload' ? (
+            <>
+              <div className="baseline-pair">
+                {sides.map(({ key, label, side }) => (
+                  <div className="baseline-box" key={key}>
+                    <div className="baseline-box__label">{label}</div>
+                    <div
+                      className="baseline-box__area"
+                      onClick={() => {
+                        if (side.uploading) return
+                        // 有照片时点击放大预览，无照片时选择上传方式
+                        if (side.preview) setViewerCarrier(key)
+                        else setSheetCarrier(key)
+                      }}
+                    >
+                      {side.uploading ? (
+                        <>
+                          {side.preview && <img src={side.preview} alt={label} />}
+                          <div className="baseline-box__mask">
+                            <SpinLoading color="white" />
+                            <span>AI 识别中…</span>
+                          </div>
+                        </>
+                      ) : side.preview ? (
+                        <>
+                          <img src={side.preview} alt={label} />
+                          {side.recognized && <span className="baseline-box__badge">识别成功</span>}
+                          <span
+                            className="baseline-box__reupload"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSheetCarrier(key)
+                            }}
+                          >
+                            重新上传
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="baseline-box__plus">+</span>
+                          <span>上传照片</span>
+                        </>
+                      )}
+                    </div>
+                    {side.error && <p className="baseline-box__error">{side.error}</p>}
                   </div>
-                  <Tag color={row.result === 'pass' ? 'success' : row.result === 'fail' ? 'danger' : 'default'}>
-                    {row.result === 'pass' ? '一致' : row.result === 'fail' ? '不一致' : '未比对'}
-                  </Tag>
+                ))}
+              </div>
+
+              {bothRecognized && (
+                <div className="baseline-check">
+                  <div className="baseline-check__title">任务单 × 厂商代码 交叉校验</div>
+                  <div
+                    className={`baseline-check__banner ${
+                      check?.ok ? 'baseline-check__banner--ok' : 'baseline-check__banner--fail'
+                    }`}
+                  >
+                    {check?.ok
+                      ? '交叉校验通过：任务单与厂商代码中需互相比对的字段全部一致'
+                      : '交叉校验未通过：请核对照片后重新上传'}
+                  </div>
+                  {(check?.results || []).map((row: any) => (
+                    <div className="baseline-check__row" key={row.row_no}>
+                      <span className="baseline-check__rowno">第 {row.row_no} 行</span>
+                      <div className="baseline-check__labels">
+                        {row.labels}
+                        {row.remark && <div className="baseline-check__remark">{row.remark}</div>}
+                      </div>
+                      <Tag color={row.result === 'pass' ? 'success' : row.result === 'fail' ? 'danger' : 'default'}>
+                        {row.result === 'pass' ? '一致' : row.result === 'fail' ? '不一致' : '未比对'}
+                      </Tag>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
+            </>
+          ) : (
+            <div className="scan-mode">
+              <div className="scan-mode__field">
+                <div className="scan-mode__label">任务单号</div>
+                <div className="scan-mode__row">
+                  <Input
+                    value={scanCode}
+                    onChange={setScanCode}
+                    placeholder="扫码结果会自动回填，也可手动输入"
+                    clearable
+                  />
+                  <button type="button" className="scan-mode__clear" onClick={() => setScanCode('')} disabled={!scanCode}>
+                    清空
+                  </button>
+                </div>
+              </div>
+
+              <div className="scan-mode__actions">
+                <Button block color="primary" fill="outline" size="large" onClick={() => setScanning(true)}>
+                  打开扫一扫
+                </Button>
+                <Button
+                  block
+                  color="primary"
+                  size="large"
+                  loading={kingdeeLoading}
+                  disabled={!scanCode.trim()}
+                  onClick={handleKingdeeConfirm}
+                >
+                  确认并获取金蝶数据
+                </Button>
+              </div>
+
+              {kingdeeReady && (
+                <div className="scan-mode__hint scan-mode__hint--ok">
+                  已从金蝶获取基线数据，可在下方第 2 步选择生产批号 / GTIN
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -243,7 +372,7 @@ export default function Detect() {
             <div className="batch-card__fields">
               <div className="batch-field">
                 <div className="batch-field__label">本次核验生产批号（必选，来自任务单批号列）</div>
-                {taskOrder.recognized ? (
+                {lotReady ? (
                   <Picker
                     columns={[lots.map((x) => ({ label: x, value: x }))]}
                     value={lot ? [lot] : []}
@@ -259,16 +388,18 @@ export default function Detect() {
                     )}
                   </Picker>
                 ) : (
-                  <p className="batch-field__hint">请先上传并识别生产任务单</p>
+                  <p className="batch-field__hint">
+                    {initMode === 'scan' ? '请先扫码并获取金蝶数据' : '请先上传并识别生产任务单'}
+                  </p>
                 )}
-                {taskOrder.recognized && lots.length === 0 && (
-                  <p className="batch-field__hint">任务单中未识别到批号列</p>
+                {lotReady && lots.length === 0 && (
+                  <p className="batch-field__hint">未获取到批号数据</p>
                 )}
               </div>
 
               <div className="batch-field">
                 <div className="batch-field__label">本次核验 GTIN / GIN 码（可选，来自厂商代码 GTIN 列）</div>
-                {vendorCode.recognized ? (
+                {gtinReady ? (
                   <Picker
                     columns={[
                       [
@@ -289,10 +420,12 @@ export default function Detect() {
                     )}
                   </Picker>
                 ) : (
-                  <p className="batch-field__hint">请先上传并识别厂商代码</p>
+                  <p className="batch-field__hint">
+                    {initMode === 'scan' ? '请先扫码并获取金蝶数据' : '请先上传并识别厂商代码'}
+                  </p>
                 )}
-                {vendorCode.recognized && gtins.length === 0 && (
-                  <p className="batch-field__hint">厂商代码中未识别到 GTIN 列</p>
+                {gtinReady && gtins.length === 0 && (
+                  <p className="batch-field__hint">未获取到 GTIN 数据</p>
                 )}
               </div>
             </div>
@@ -330,6 +463,18 @@ export default function Detect() {
 
       {/* 基线照片大图预览 */}
       <ImageViewer image={viewerUrl} visible={!!viewerUrl} onClose={() => setViewerCarrier('')} />
+
+      {/* 方式二：扫一扫，识别后自动回填任务单号 */}
+      <QrScanner
+        visible={scanning}
+        onClose={() => setScanning(false)}
+        onResult={(text) => {
+          setScanCode(text)
+          setScanning(false)
+          setKingdeeReady(false)
+          Toast.show({ icon: 'success', content: '已回填任务单号' })
+        }}
+      />
     </div>
   )
 }

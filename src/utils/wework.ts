@@ -47,7 +47,7 @@ export function initWeworkSDK(): Promise<void> {
         timestamp: data.timestamp,
         nonceStr: data.nonceStr,
         signature: data.signature,
-        jsApiList: ['chooseImage', 'getLocalImgData', 'previewImage'],
+        jsApiList: ['chooseImage', 'getLocalImgData', 'previewImage', 'scanQRCode'],
         success: resolve,
         fail: reject
       })
@@ -166,6 +166,28 @@ export async function pickFile(source: PickSource, accept?: string): Promise<Fil
     }
   }
   return pickByH5(source, accept)
+}
+
+/**
+ * 调起企业微信 / 微信原生扫一扫。
+ * 原生扫码最接近「微信扫一扫」的体验：单次取景，扫到即返回结果，无需二次确认。
+ * 依赖 agentConfig 的 jsApiList 包含 scanQRCode。
+ */
+export async function scanByWework(): Promise<string> {
+  if (!isWework()) throw new Error('NOT_IN_WEWORK')
+  await initWeworkSDK()
+  return new Promise<string>((resolve, reject) => {
+    window.wx.scanQRCode({
+      needResult: 1,
+      scanType: ['qrCode', 'barCode'],
+      success: (res: any) => {
+        const text = String(res?.resultStr ?? '').trim()
+        if (text) resolve(text)
+        else reject(new Error('CANCELED'))
+      },
+      fail: () => reject(new Error('CANCELED'))
+    })
+  })
 }
 
 /** 是否用户主动取消 */

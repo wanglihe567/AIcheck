@@ -9,7 +9,8 @@ import { defineConfig, loadEnv } from 'vite'
 // - 移动端开发环境走同源 /mock-api，反代到 Mock 服务（3000），手机通过局域网 IP 访问也能正常取数
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const target = env.VITE_PROXY_TARGET || 'http://127.0.0.1:8000'
+  // const target = env.VITE_PROXY_TARGET || 'http://127.0.0.1:8000'
+  const target = env.VITE_PROXY_TARGET || 'http://192.168.22.229:8000'
   const mockTarget = env.VITE_MOCK_PROXY_TARGET || 'http://127.0.0.1:3000'
   const proxy = {
     '/api': { target, changeOrigin: true },
@@ -29,6 +30,9 @@ export default defineConfig(({ mode }) => {
       alias: {
         '@': path.resolve(import.meta.dirname, './src')
       }
+    },
+    optimizeDeps: {
+      include: ['keycloak-js'],
     },
     server: {
       port: 5173,
