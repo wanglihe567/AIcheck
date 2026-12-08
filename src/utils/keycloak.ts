@@ -45,6 +45,19 @@ export function getKeycloak(): Keycloak {
   return sharedInstance
 }
 
+/** 进入系统所需的客户端角色（resource_access.ebmedical_verification.roles） */
+export const REQUIRED_CLIENT_ROLE = 'dv-system-access'
+
+/**
+ * 校验当前登录用户是否拥有进入系统的权限：
+ * tokenParsed.resource_access.ebmedical_verification.roles 中包含 'dv-system-access'
+ */
+export function hasSystemAccess(kc: Keycloak | null | undefined): boolean {
+  const roles: string[] =
+    (kc?.tokenParsed as any)?.resource_access?.ebmedical_verification?.roles || []
+  return roles.includes(REQUIRED_CLIENT_ROLE)
+}
+
 export function initKeycloak(
   onLoad: 'login-required' | 'check-sso' | 'ignore' = 'login-required',
   idpHint?: string

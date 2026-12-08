@@ -16,6 +16,8 @@ import {
   UserOutlined,
 } from '@ant-design/icons'
 import { AuthProvider, useAuth } from './auth'
+import { hasSystemAccess } from '@/utils/keycloak'
+import NoPermission from '@/components/NoPermission'
 import Workbench from './pages/Workbench'
 import Records from './pages/Records'
 import Groups from './pages/Groups'
@@ -45,7 +47,7 @@ const CONCLUSION_META: Record<string, { color: string; text: string }> = {
 export const conclusionTag = (s: string) => CONCLUSION_META[s] || { color: 'default', text: s || '-' }
 
 function Shell() {
-  const { user, can, loading, logout } = useAuth()
+  const { user, can, loading, logout, keycloak } = useAuth()
   const nav = useNavigate()
   const loc = useLocation()
 
@@ -58,6 +60,12 @@ function Shell() {
         正在跳转统一身份认证...
       </div>
     )
+  }
+
+  // 登录校验通过后再校验一层权限：
+  // tokenParsed.resource_access.ebmedical_verification.roles 需含 dv-system-access，否则显示无权限页面
+  if (!hasSystemAccess(keycloak)) {
+    return <NoPermission username={user.real_name || user.username} onLogout={logout} />
   }
 
   // 已登录但后端未授予任何业务权限：提示去 Keycloak 分配角色

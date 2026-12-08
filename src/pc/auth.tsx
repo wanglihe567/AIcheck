@@ -79,11 +79,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (auth && kc.token) localStorage.setItem('token', kc.token)
       setLoading(false)
 
+      // TODO: 权限校验开发前的调试日志——打印 token 中的角色内容
+      if (auth) {
+        console.log('[PC AuthGuard] 已登录，用户:', kc.tokenParsed?.preferred_username)
+        console.log('[PC AuthGuard] realm 角色 (realm_access.roles):', kc.tokenParsed?.realm_access?.roles)
+        console.log('[PC AuthGuard] 客户端角色 (resource_access):', kc.tokenParsed?.resource_access)
+        console.log('[PC AuthGuard] tokenParsed 完整内容:', kc.tokenParsed)
+      }
+
       if (auth && kc.token) {
         // 用户身份与权限以后端 /api/auth/me 为准（后端从 Keycloak token 解析角色/权限）
         fetch('/api/auth/me', { headers: { Authorization: `Bearer ${kc.token}` } })
           .then((r) => (r.ok ? r.json() : Promise.reject(new Error('me ' + r.status))))
           .then((me: any) => {
+            // TODO: 调试日志——打印后端返回的业务角色与权限
+            console.log('[PC AuthGuard] /api/auth/me 返回:', me)
             const u: AuthUser = {
               id: me.id ?? 0,
               username: me.username || 'user',
@@ -99,6 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             // 降级：从 token 解析（realm 角色位于 realm_access.roles）
             const kcUser = kc.tokenParsed
             const realmRoles: string[] = kcUser?.realm_access?.roles || []
+            // TODO: 调试日志——/api/auth/me 失败，降级使用 token 角色
+            console.warn('[PC AuthGuard] /api/auth/me 失败，降级读 token 角色:', realmRoles)
             const role = realmRoles.find((r) => ['admin', 'manager', 'inspector'].includes(r)) || 'inspector'
             const u: AuthUser = {
               id: 0,

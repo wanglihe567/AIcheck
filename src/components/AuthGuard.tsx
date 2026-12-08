@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { getKeycloak, initKeycloak } from '@/utils/keycloak'
+import { getKeycloak, initKeycloak, hasSystemAccess, REQUIRED_CLIENT_ROLE } from '@/utils/keycloak'
 import { isWework } from '@/utils/device'
 import { useUserStore } from '@/store/useUserStore'
+import NoPermission from '@/components/NoPermission'
 
 interface Props {
   children: React.ReactNode
@@ -11,9 +12,11 @@ interface Props {
 export default function AuthGuard({ children }: Props) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { isLoggedIn, setKeycloakToken, logout } = useUserStore()
+  const { isLoggedIn, setKeycloakToken } = useUserStore()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // 权限校验：已登录但缺少 dv-system-access 角色时为 true
+  const [noPermission, setNoPermission] = useState(false)
 
   useEffect(() => {
     const kc = getKeycloak()
@@ -23,6 +26,16 @@ export default function AuthGuard({ children }: Props) {
       if (authenticated) {
         // 登录成功，保存 token
         setKeycloakToken(kc.token!)
+        // TODO: 权限校验开发前的调试日志——打印 token 中的角色内容
+        console.log('[AuthGuard] 已登录，用户:', kc.tokenParsed?.preferred_username)
+        console.log('[AuthGuard] realm 角色 (realm_access.roles):', kc.tokenParsed?.realm_access?.roles)
+        console.log('[AuthGuard] 客户端角色 (resource_access):', kc.tokenParsed?.resource_access)
+        console.log('[AuthGuard] tokenParsed 完整内容:', kc.tokenParsed)
+        // 登录校验通过后再校验一层权限：resource_access.ebmedical_verification.roles 需含 dv-system-access
+        if (!hasSystemAccess(kc)) {
+          console.warn(`[AuthGuard] 缺少客户端角色 ${REQUIRED_CLIENT_ROLE}，跳转无权限页面`)
+          setNoPermission(true)
+        }
         setError(null)
         setLoading(false)
       } else {
@@ -41,6 +54,15 @@ export default function AuthGuard({ children }: Props) {
 
   if (loading) {
     return <div style={{ padding: 40, textAlign: 'center', color: '#999' }}>加载中...</div>
+  }
+
+  // 已登录但无 dv-system-access 角色：显示无权限页面（移动端不显示「退出登录」按钮）
+  if (noPermission) {
+    return (
+      <NoPermission
+        username={getKeycloak().tokenParsed?.name || getKeycloak().tokenParsed?.kd_username}
+      />
+    )
   }
 
   if (error || !isLoggedIn) {
