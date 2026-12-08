@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ActionSheet, Button, ImageViewer, Input, Picker, SafeArea, SpinLoading, Tag, Toast } from 'antd-mobile'
+import { ActionSheet, Button, ImageViewer, Input, SafeArea, SpinLoading, Tag, Toast } from 'antd-mobile'
 import type { Action } from 'antd-mobile/es/components/action-sheet'
 import QrScanner from '@/components/QrScanner'
 import {
@@ -51,11 +51,9 @@ export default function Detect() {
   // 大图预览：当前正在查看基线照片的载体
   const [viewerCarrier, setViewerCarrier] = useState<'' | Carrier>('')
 
-  // 第 2 步：数据核对批次（核验指针）——可选项来自本次上传图片的识别结果
+  // 核验指针（移动端不展示选择，直接取本次识别 / 金蝶取数结果的首个值）
   const [lots, setLots] = useState<string[]>([])
   const [gtins, setGtins] = useState<string[]>([])
-  const [lot, setLot] = useState('')
-  const [gtin, setGtin] = useState('')
   const [creating, setCreating] = useState(false)
 
   // 第一步的方式：默认沿用原有的照片上传识别
@@ -103,9 +101,6 @@ export default function Detect() {
       setCheck(g.baseline?.check ?? null)
       setLots(options.lots)
       setGtins(options.gtins)
-      // 重新识别后，已选值若不在最新识别结果中则清空
-      setLot((prev) => (prev && !options.lots.includes(prev) ? '' : prev))
-      setGtin((prev) => (prev && !options.gtins.includes(prev) ? '' : prev))
       Toast.show({ icon: 'success', content: '识别成功' })
     } catch (e: any) {
       if (isCanceled(e)) return
@@ -116,24 +111,22 @@ export default function Detect() {
   }
 
   const bothRecognized = taskOrder.recognized && vendorCode.recognized
-  // 方式一依据照片识别结果，方式二依据金蝶取数结果
-  const lotReady = initMode === 'scan' ? kingdeeReady : taskOrder.recognized
-  const gtinReady = initMode === 'scan' ? kingdeeReady : vendorCode.recognized
   // 方式二（扫一扫）取数成功后视为基线就绪，交叉校验不参与判定
   const baselineReady = initMode === 'scan' ? kingdeeReady : bothRecognized && !!check?.ok
-  const canCreate = !!group && !!lot && baselineReady && !creating
+  // 基线就绪且拿到了批号即可直接创建批次（不再需要手动选择）
+  const canCreate = !!group && baselineReady && lots.length > 0 && !creating
 
-  /** 切换第一步的方式：换方式即清空另一方式遗留的批号 / GTIN 选择 */
+  /** 切换第一步的方式：换方式即清空另一方式遗留的核验指针 */
   const switchMode = (mode: InitMode) => {
     if (mode === initMode) return
     setInitMode(mode)
-    setLot('')
-    setGtin('')
+    setLots([])
+    setGtins([])
   }
 
   /**
    * 方式二：确认扫码得到的任务单号后，调金蝶接口拉取基线。
-   * 返回的批号 / GTIN 直接作为第 2 步两个下拉框的选项。
+   * 返回的批号 / GTIN 直接用于创建批次（移动端不展示选择）。
    */
   const handleKingdeeConfirm = async () => {
     const taskId = scanCode.trim()
@@ -150,8 +143,6 @@ export default function Detect() {
       const options = await fetchBaselineFromKingdee(group.id, taskId)
       setLots(options.lots)
       setGtins(options.gtins)
-      setLot((prev) => (prev && !options.lots.includes(prev) ? '' : prev))
-      setGtin((prev) => (prev && !options.gtins.includes(prev) ? '' : prev))
       setKingdeeReady(true)
       Toast.show({ icon: 'success', content: '已获取金蝶数据' })
     } catch (e: any) {
@@ -165,15 +156,21 @@ export default function Detect() {
     }
   }
 
-  /** 第 2 步选择完成后：创建批次并进入 AI 核验（与 PC 同一接口、同一页面逻辑） */
+  /** 基线初始化完成后：自动带出批号 / GTIN，直接创建批次并进入 AI 核验（与 PC 同一接口） */
   const handleCreateBatch = async () => {
     if (!canCreate) return
+    const targetLot = lots[0] || ''
+    const targetGtin = gtins[0] || ''
+    if (!targetLot) {
+      Toast.show({ icon: 'fail', content: '未获取到生产批号，请重新上传或扫码' })
+      return
+    }
     setCreating(true)
     try {
       const batch = await createBatch({
         group_id: group.id,
-        target_lot: lot,
-        target_gtin: gtin || undefined
+        target_lot: targetLot,
+        target_gtin: targetGtin || undefined
       })
       navigate(`/verify/${batch.id}`)
     } catch (e: any) {
@@ -202,7 +199,7 @@ export default function Detect() {
     <div className="detect-page">
       <header className="detect-page__header">
         <h1 className="detect-page__title">{PAGE_TITLE}</h1>
-        <p className="detect-page__subtitle">上传基线并选定核验批号后，创建批次进入 AI 核验</p>
+        <p className="detect-page__subtitle">上传基线或扫码获取后，可直接创建批次进入 AI 核验</p>
       </header>
 
       <main className="detect-page__body">
@@ -348,89 +345,39 @@ export default function Detect() {
 
               {kingdeeReady && (
                 <div className="scan-mode__hint scan-mode__hint--ok">
-                  已从金蝶获取基线数据，可在下方第 2 步选择生产批号 / GTIN
+                  已从金蝶获取基线数据，可直接创建批次进入 AI 核验
                 </div>
               )}
             </div>
           )}
         </section>
 
-        <section className="upload-card">
-          <header className="upload-card__header">
-            <span className="upload-card__index">2</span>
-            <div className="upload-card__titles">
-              <h3 className="upload-card__title">创建数据核对批次</h3>
-              <p className="upload-card__desc">
-                批次按「生产批号 / GTIN」区分：同一核对组下，更换批号或 GTIN 即为新批次。
-              </p>
-            </div>
-          </header>
-
-          {!group ? (
-            <div className="batch-card__tip">未选择数据核对组，请返回上一步重新选择</div>
-          ) : (
-            <div className="batch-card__fields">
-              <div className="batch-field">
-                <div className="batch-field__label">本次核验生产批号（必选，来自任务单批号列）</div>
-                {lotReady ? (
-                  <Picker
-                    columns={[lots.map((x) => ({ label: x, value: x }))]}
-                    value={lot ? [lot] : []}
-                    onConfirm={(v) => setLot(String(v[0] ?? ''))}
-                  >
-                    {(items, { open }) => (
-                      <div className="batch-field__control" onClick={open}>
-                        <span className={items[0] ? 'batch-field__value' : 'batch-field__placeholder'}>
-                          {items[0]?.label ?? '选择生产批号'}
-                        </span>
-                        <span className="batch-field__arrow">›</span>
-                      </div>
-                    )}
-                  </Picker>
-                ) : (
-                  <p className="batch-field__hint">
-                    {initMode === 'scan' ? '请先扫码并获取金蝶数据' : '请先上传并识别生产任务单'}
-                  </p>
-                )}
-                {lotReady && lots.length === 0 && (
-                  <p className="batch-field__hint">未获取到批号数据</p>
-                )}
+        {canCreate && (
+          <section className="upload-card batch-auto">
+            <header className="upload-card__header">
+              <span className="upload-card__index">2</span>
+              <div className="upload-card__titles">
+                <h3 className="upload-card__title">将创建的数据核对批次</h3>
+                <p className="upload-card__desc">已自动带出本次核验指针，点击下方按钮即可进入 AI 核验</p>
               </div>
-
-              <div className="batch-field">
-                <div className="batch-field__label">本次核验 GTIN / GIN 码（可选，来自厂商代码 GTIN 列）</div>
-                {gtinReady ? (
-                  <Picker
-                    columns={[
-                      [
-                        { label: '不选择 GTIN', value: '' },
-                        ...gtins.map((x) => ({ label: x, value: x }))
-                      ]
-                    ]}
-                    value={gtin ? [gtin] : []}
-                    onConfirm={(v) => setGtin(String(v[0] ?? ''))}
-                  >
-                    {(items, { open }) => (
-                      <div className="batch-field__control" onClick={open}>
-                        <span className={items[0] ? 'batch-field__value' : 'batch-field__placeholder'}>
-                          {items[0]?.label ?? '选择 GTIN（可不选）'}
-                        </span>
-                        <span className="batch-field__arrow">›</span>
-                      </div>
-                    )}
-                  </Picker>
-                ) : (
-                  <p className="batch-field__hint">
-                    {initMode === 'scan' ? '请先扫码并获取金蝶数据' : '请先上传并识别厂商代码'}
-                  </p>
-                )}
-                {gtinReady && gtins.length === 0 && (
-                  <p className="batch-field__hint">未获取到 GTIN 数据</p>
-                )}
+            </header>
+            <div className="batch-auto__rows">
+              <div className="batch-auto__row">
+                <span className="batch-auto__label">生产批号</span>
+                <span className="batch-auto__value">{lots[0]}</span>
               </div>
+              <div className="batch-auto__row">
+                <span className="batch-auto__label">GTIN / GIN 码</span>
+                <span className="batch-auto__value">{gtins[0] || '未识别（不参与核验）'}</span>
+              </div>
+              {lots.length > 1 && (
+                <p className="batch-auto__tip">
+                  识别到 {lots.length} 个批号，默认使用首个，其余可在 PC 端创建
+                </p>
+              )}
             </div>
-          )}
-        </section>
+          </section>
+        )}
       </main>
 
       <footer className="detect-page__footer">
