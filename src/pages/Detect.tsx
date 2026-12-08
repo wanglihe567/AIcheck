@@ -351,33 +351,6 @@ export default function Detect() {
             </div>
           )}
         </section>
-
-        {canCreate && (
-          <section className="upload-card batch-auto">
-            <header className="upload-card__header">
-              <span className="upload-card__index">2</span>
-              <div className="upload-card__titles">
-                <h3 className="upload-card__title">将创建的数据核对批次</h3>
-                <p className="upload-card__desc">已自动带出本次核验指针，点击下方按钮即可进入 AI 核验</p>
-              </div>
-            </header>
-            <div className="batch-auto__rows">
-              <div className="batch-auto__row">
-                <span className="batch-auto__label">生产批号</span>
-                <span className="batch-auto__value">{lots[0]}</span>
-              </div>
-              <div className="batch-auto__row">
-                <span className="batch-auto__label">GTIN / GIN 码</span>
-                <span className="batch-auto__value">{gtins[0] || '未识别（不参与核验）'}</span>
-              </div>
-              {lots.length > 1 && (
-                <p className="batch-auto__tip">
-                  识别到 {lots.length} 个批号，默认使用首个，其余可在 PC 端创建
-                </p>
-              )}
-            </div>
-          </section>
-        )}
       </main>
 
       <footer className="detect-page__footer">
