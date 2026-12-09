@@ -94,3 +94,11 @@ export async function closeBatch(id: number | string): Promise<Batch> {
   const res: any = await request.post(`/batches/${id}/close`)
   return res
 }
+
+/** 人工核验放行：批次 locked/rechecking 时人工确认实物无问题直接通过（返回完整批次详情） */
+export async function manualRelease(id: number | string, reasonCode: string, note?: string): Promise<Batch> {
+  const body: Record<string, string> = { reason_code: reasonCode }
+  if (note) body.note = note
+  const res: any = await request.post(`/batches/${id}/manual-release`, body)
+  return res
+}

@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  Alert, Button, Card, Empty, Form, Image, Input, Modal, Popconfirm, Space, Spin, Tag,
+  Alert, Button, Card, Empty, Form, Image, Input, Modal, Popconfirm, Radio, Space, Spin, Tag,
   Typography, message,
 } from 'antd'
 import {
   ArrowLeftOutlined, CheckCircleOutlined, CloseCircleOutlined, CameraOutlined,
-  FileDoneOutlined, LockOutlined, RobotOutlined, SendOutlined, ToolOutlined,
+  FileDoneOutlined, LockOutlined, RobotOutlined, SafetyCertificateOutlined, SendOutlined,
+  ToolOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { chatText, chatUpload, closeBatch, errMsg, getBatch, rework } from '../api'
+import { chatText, chatUpload, closeBatch, errMsg, getBatch, manualRelease, rework } from '../api'
+import { RELEASE_REASONS, releaseReasonOf } from '../../utils/releaseReasons'
 import { useAuth } from '../auth'
 import { conclusionTag, statusTag } from '../App'
 
@@ -37,6 +39,11 @@ export default function Chat() {
   const [reworkSaving, setReworkSaving] = useState(false)
   const [lockExpanded, setLockExpanded] = useState(false)
   const [reworkForm] = Form.useForm()
+  // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）
+  const [releaseOpen, setReleaseOpen] = useState(false)
+  const [releaseCode, setReleaseCode] = useState('')
+  const [releaseNote, setReleaseNote] = useState('')
+  const [releaseSaving, setReleaseSaving] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
 
@@ -121,6 +128,53 @@ export default function Chat() {
     }
   }
 
+  /** 人工核验放行：locked/rechecking 时人工确认实物无问题，直接通过本批次（无需重传） */
+  const submitRelease = async () => {
+    const chosen = releaseReasonOf(releaseCode)
+    if (!chosen) {
+      message.warning('请选择放行理由')
+      return
+    }
+    const note = releaseNote.trim()
+    if (chosen.requires_note && !note) {
+      message.warning('选择「其他」时请填写说明')
+      return
+    }
+    setReleaseSaving(true)
+    try {
+      const d = await manualRelease(id, chosen.code, chosen.requires_note ? note : undefined)
+      setBatch(d)
+      setReleaseOpen(false)
+      setReleaseCode('')
+      setReleaseNote('')
+      message.success('已人工放行，本批次核验通过')
+    } catch (e) {
+      message.error(errMsg(e))
+    } finally {
+      setReleaseSaving(false)
+    }
+  }
+
+  /** 二次确认后再提交放行，强调审计责任 */
+  const confirmRelease = () => {
+    const chosen = releaseReasonOf(releaseCode)
+    if (!chosen) {
+      message.warning('请选择放行理由')
+      return
+    }
+    if (chosen.requires_note && !releaseNote.trim()) {
+      message.warning('选择「其他」时请填写说明')
+      return
+    }
+    Modal.confirm({
+      title: '确认人工放行？',
+      content: '人工放行后本批次视为核验通过，放行记录将计入审计日志。确认放行？',
+      okText: '确认放行',
+      cancelText: '取消',
+      onOk: submitRelease
+    })
+  }
+
   if (notFound) {
     return <Card><Empty description="批次不存在或无权访问">
       <Button type="primary" onClick={() => nav('/workbench')}>返回工作台</Button>
@@ -160,6 +214,19 @@ export default function Chat() {
                 录入整改
               </Button>
             )}
+            {(status === 'locked' || status === 'rechecking') && canVerify && (
+              <Button
+                size="small"
+                icon={<SafetyCertificateOutlined />}
+                onClick={() => {
+                  setReleaseCode('')
+                  setReleaseNote('')
+                  setReleaseOpen(true)
+                }}
+              >
+                人工放行
+              </Button>
+            )}
             {status === 'passed' && canVerify && (
               <Popconfirm title="确认本批次核验通过并关闭归档？" onConfirm={doClose}>
                 <Button type="primary" size="small" icon={<FileDoneOutlined />}>关闭归档</Button>
@@ -185,7 +252,8 @@ export default function Chat() {
               <Space direction="vertical" size={2}>
                 <Text type="danger" style={{ fontSize: 13 }}>{batch.fail_reason}</Text>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  请核对现场物料后{canRework ? '点击「录入整改」填写原因与整改措施，再上传照片复检' : '通知质量主管/检验员录入整改'}。
+                  请核对现场物料：实物无问题可{canVerify ? '点「人工放行」直接通过本批次' : '由检验员人工放行'}；
+                  确属异常则{canRework ? '点击「录入整改」填写原因与整改措施，再上传照片复检' : '通知质量主管/检验员录入整改'}。
                 </Text>
               </Space>
             ) : undefined
@@ -282,6 +350,43 @@ export default function Chat() {
             <Input.TextArea rows={3} placeholder="例如：已更换正确版本包装盒，重新拍照待复检" />
           </Form.Item>
         </Form>
+      </Modal>
+
+      {/* 人工核验放行 */}
+      <Modal
+        title="人工核验放行"
+        open={releaseOpen}
+        onOk={confirmRelease}
+        confirmLoading={releaseSaving}
+        onCancel={() => setReleaseOpen(false)}
+        okText="通过此次核验"
+        cancelText="取消"
+        okButtonProps={{ disabled: !releaseCode }}
+        destroyOnClose
+      >
+        <div style={{ marginTop: 12 }}>
+          <div style={{ marginBottom: 8, fontSize: 13, color: '#555' }}>放行理由（单选）</div>
+          <Radio.Group value={releaseCode} onChange={(e) => setReleaseCode(e.target.value)}>
+            <Space direction="vertical" size={8}>
+              {RELEASE_REASONS.map((r) => (
+                <Radio key={r.code} value={r.code}>{r.label}</Radio>
+              ))}
+            </Space>
+          </Radio.Group>
+          {releaseReasonOf(releaseCode)?.requires_note && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ marginBottom: 6, fontSize: 13, color: '#555' }}>补充说明（必填）</div>
+              <Input.TextArea
+                rows={3}
+                maxLength={200}
+                showCount
+                value={releaseNote}
+                onChange={(e) => setReleaseNote(e.target.value)}
+                placeholder="请说明人工核验放行的具体理由"
+              />
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   )

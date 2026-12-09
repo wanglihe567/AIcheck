@@ -92,6 +92,20 @@ export const editBaseline = (groupId: number, carrier: string, data: any) =>
 export const getTargetOptions = (groupId: number) =>
   api.get(`/api/groups/${groupId}/target-options`).then((r) => r.data)
 
+// ---------------- 物料外观提示（AI 识别区分物料用） ----------------
+export const getAppearanceHints = (groupId: number) =>
+  api.get(`/api/groups/${groupId}/appearance-hints`).then((r) => r.data)
+export const uploadAppearanceHint = (groupId: number, carrier: string, file: File) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  // 视觉大模型生成约 5~15s，单独放宽超时
+  return api
+    .post(`/api/groups/${groupId}/appearance-hints/${carrier}`, fd, { timeout: 120000 })
+    .then((r) => r.data)
+}
+export const saveAppearanceHints = (groupId: number, appearanceHints: Record<string, string>) =>
+  api.put(`/api/groups/${groupId}/appearance-hints`, { appearance_hints: appearanceHints }).then((r) => r.data)
+
 // ---------------- 数据核对批次 / 聊天核验 ----------------
 export const listBatches = (params: any) =>
   api.get('/api/batches', { params }).then((r) => r.data)
@@ -109,6 +123,10 @@ export const rework = (id: number, reason: string, action: string) =>
   api.post(`/api/batches/${id}/rework`, { reason, action }).then((r) => r.data)
 export const closeBatch = (id: number) =>
   api.post(`/api/batches/${id}/close`).then((r) => r.data)
+export const manualRelease = (id: number, reasonCode: string, note?: string) =>
+  api
+    .post(`/api/batches/${id}/manual-release`, note ? { reason_code: reasonCode, note } : { reason_code: reasonCode })
+    .then((r) => r.data)
 
 // ---------------- users / audit ----------------
 export const listRoles = () => api.get('/api/roles').then((r) => r.data)

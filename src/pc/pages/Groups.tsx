@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Card, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space,
-  Table, Tag, message,
+  Table, Tag, Typography, Upload, message,
 } from 'antd'
 import {
-  DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SaveOutlined,
+  DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import {
-  CARRIERS, createGroup, deleteGroup, errMsg, getGroup, getMaterialFields,
-  listGroups, saveGroupRows, updateGroup,
+  CARRIERS, createGroup, deleteGroup, errMsg, getAppearanceHints, getGroup, getMaterialFields,
+  listGroups, saveAppearanceHints, saveGroupRows, updateGroup, uploadAppearanceHint,
 } from '../api'
 import { useAuth } from '../auth'
 
@@ -48,6 +48,16 @@ export default function Groups() {
   const [metaModal, setMetaModal] = useState<{ mode: 'create' | 'edit'; id?: number } | null>(null)
   const [metaForm] = Form.useForm()
 
+  // 物料外观提示（AI 识别区分物料用）：可配置载体清单 + 当前描述 + 生成/编辑态
+  const [hintCarriers, setHintCarriers] = useState<{ code: string; name: string }[]>([])
+  const [hints, setHints] = useState<Record<string, string>>({})
+  const [genLoading, setGenLoading] = useState<Record<string, boolean>>({})
+  const [editHint, setEditHint] = useState<{ code: string; name: string; value: string } | null>(null)
+  const [editHintSaving, setEditHintSaving] = useState(false)
+  const [previewHint, setPreviewHint] = useState<{ code: string; name: string; description: string } | null>(null)
+  // 切换核对组时丢弃过期响应，避免 A 组结果刷进 B 组
+  const loadSeq = useRef(0)
+
   const loadGroups = async (selectId?: number) => {
     try {
       const data = await listGroups()
@@ -66,9 +76,18 @@ export default function Groups() {
   }
 
   const loadGroup = async (id: number) => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const g = await getGroup(id)
+      // 外观提示加载失败不阻塞比对关系展示
+      let hintData: any = null
+      try {
+        hintData = await getAppearanceHints(id)
+      } catch (e) {
+        message.error(errMsg(e))
+      }
+      if (seq !== loadSeq.current) return
       const mapped: RowCells[] = (g.rows || []).map((r: any) => {
         const cells: RowCells = { ...EMPTY_ROW }
         for (const c of CARRIERS) {
@@ -78,10 +97,12 @@ export default function Groups() {
         return cells
       })
       setRows(mapped.length ? mapped : [{ ...EMPTY_ROW }])
+      setHintCarriers(hintData?.carriers || [])
+      setHints(hintData?.appearance_hints || {})
     } catch (e) {
       message.error(errMsg(e))
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }
 
@@ -184,6 +205,50 @@ export default function Groups() {
       message.success('核对组已删除')
       if (groupId === g.id) setGroupId(null)
       loadGroups()
+    } catch (e) {
+      message.error(errMsg(e))
+    }
+  }
+
+  /** 上传物料照片 → AI 生成外观描述（约 5~15s，按钮 loading） */
+  const handleGenHint = (carrier: { code: string; name: string }, file: File) => {
+    if (!groupId) return
+    const gid = groupId
+    setGenLoading((m) => ({ ...m, [carrier.code]: true }))
+    uploadAppearanceHint(gid, carrier.code, file)
+      .then((d) => {
+        setHints(d.appearance_hints || {})
+        setPreviewHint({ code: carrier.code, name: carrier.name, description: d.description || '' })
+        message.success(`「${carrier.name}」外观描述已生成`)
+      })
+      .catch((e) => message.error(errMsg(e)))
+      .finally(() => setGenLoading((m) => ({ ...m, [carrier.code]: false })))
+  }
+
+  /** 编辑保存 / 清空保存（空串 = 删除回退默认） */
+  const submitHintEdit = async () => {
+    if (!editHint || !groupId) return
+    const text = editHint.value.trim()
+    setEditHintSaving(true)
+    try {
+      const d = await saveAppearanceHints(groupId, { [editHint.code]: text })
+      setHints(d.appearance_hints || {})
+      message.success(text ? '外观描述已更新' : '已清除，回退系统默认描述')
+      setEditHint(null)
+    } catch (e) {
+      message.error(errMsg(e))
+    } finally {
+      setEditHintSaving(false)
+    }
+  }
+
+  /** 清除某载体外观描述（回退内置默认） */
+  const doClearHint = async (carrier: { code: string; name: string }) => {
+    if (!groupId) return
+    try {
+      const d = await saveAppearanceHints(groupId, { [carrier.code]: '' })
+      setHints(d.appearance_hints || {})
+      message.success(`已清除「${carrier.name}」的外观描述，回退系统默认`)
     } catch (e) {
       message.error(errMsg(e))
     }
@@ -315,6 +380,85 @@ export default function Groups() {
             </>
           )}
         </Card>
+
+        <Card
+          title="物料外观提示"
+          style={{ marginTop: 16 }}
+          extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>用于 AI 识别时区分物料，未配置则使用系统默认描述</Typography.Text>}
+        >
+          {!groupId ? (
+            <Empty description="请先选择数据核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          ) : (
+            <Table
+              rowKey="code"
+              size="small"
+              loading={loading}
+              pagination={false}
+              bordered
+              dataSource={hintCarriers}
+              columns={[
+                { title: '物料', dataIndex: 'name', width: 110 },
+                {
+                  title: '当前描述',
+                  render: (_: any, c: { code: string }) =>
+                    hints[c.code] ? (
+                      <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: '展开' }}>
+                        {hints[c.code]}
+                      </Typography.Paragraph>
+                    ) : (
+                      <Tag>未配置，使用默认</Tag>
+                    ),
+                },
+                ...(writable
+                  ? [
+                      {
+                        title: '操作',
+                        width: 280,
+                        render: (_: any, c: { code: string; name: string }) => (
+                          <Space size={4} wrap>
+                            <Upload
+                              accept=".jpg,.jpeg,.png,.bmp,.webp"
+                              showUploadList={false}
+                              beforeUpload={(file) => {
+                                if (!/^image\/(jpeg|png|bmp|webp)$/.test(file.type)) {
+                                  message.error('仅支持 jpg/jpeg/png/bmp/webp 图片')
+                                  return false
+                                }
+                                if (file.size > 10 * 1024 * 1024) {
+                                  message.error('图片不能超过 10MB')
+                                  return false
+                                }
+                                handleGenHint(c, file)
+                                return false
+                              }}
+                            >
+                              <Button size="small" icon={<UploadOutlined />} loading={!!genLoading[c.code]}>
+                                {hints[c.code] ? '重新生成' : '上传照片生成'}
+                              </Button>
+                            </Upload>
+                            {hints[c.code] && (
+                              <>
+                                <Button
+                                  size="small"
+                                  icon={<EditOutlined />}
+                                  onClick={() => setEditHint({ code: c.code, name: c.name, value: hints[c.code] })}
+                                >
+                                  编辑
+                                </Button>
+                                <Popconfirm title={`清除「${c.name}」的外观描述？`} onConfirm={() => doClearHint(c)}>
+                                  <Button size="small" danger icon={<DeleteOutlined />}>清除</Button>
+                                </Popconfirm>
+                              </>
+                            )}
+                          </Space>
+                        ),
+                      },
+                    ]
+                  : []),
+              ] as any}
+            />
+          )}
+        </Card>
       </Col>
 
       <Modal
@@ -332,6 +476,52 @@ export default function Groups() {
             <Input.TextArea rows={2} placeholder="适用产品/系列说明（选填）" />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title={editHint ? `编辑外观描述 - ${editHint.name}` : ''}
+        open={!!editHint}
+        onOk={submitHintEdit}
+        onCancel={() => setEditHint(null)}
+        confirmLoading={editHintSaving}
+        okText="保存"
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Input.TextArea
+          rows={6}
+          maxLength={500}
+          showCount
+          value={editHint?.value}
+          onChange={(e) => setEditHint((p) => (p ? { ...p, value: e.target.value } : p))}
+          placeholder="描述该物料的外观特征（颜色、形状、印刷内容等）；清空后保存将回退系统默认描述"
+        />
+      </Modal>
+
+      <Modal
+        title={previewHint ? `生成的外观描述 - ${previewHint.name}` : ''}
+        open={!!previewHint}
+        onCancel={() => setPreviewHint(null)}
+        footer={
+          previewHint && (
+            <Space>
+              <Upload
+                accept=".jpg,.jpeg,.png,.bmp,.webp"
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  handleGenHint({ code: previewHint.code, name: previewHint.name }, file)
+                  return false
+                }}
+              >
+                <Button icon={<UploadOutlined />} loading={!!genLoading[previewHint.code]}>再传一张重新生成</Button>
+              </Upload>
+              <Button type="primary" onClick={() => setPreviewHint(null)}>确认</Button>
+            </Space>
+          )
+        }
+      >
+        <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>{previewHint?.description}</Typography.Paragraph>
+        <Alert type="info" showIcon message="对生成质量不满意可再传一张照片覆盖重新生成，也可在列表中点「编辑」手工修正" />
       </Modal>
     </Row>
   )

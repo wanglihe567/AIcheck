@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
-  ActionSheet, Button, Dialog, ErrorBlock, Input, Modal, NavBar,
+  ActionSheet, Button, Dialog, ErrorBlock, Input, Modal, NavBar, Radio,
   SafeArea, SpinLoading, Tag, TextArea, Toast
 } from 'antd-mobile'
 import type { Action } from 'antd-mobile/es/components/action-sheet'
-import { chatText, chatUpload, closeBatch, getBatch, rework } from '@/api/batches'
+import { chatText, chatUpload, closeBatch, getBatch, manualRelease, rework } from '@/api/batches'
 import type { Batch, ChatMessage } from '@/api/batches'
 import { compressImage, validateFile } from '@/utils/image'
 import { isCanceled, pickFile, warmupWeworkSDK } from '@/utils/wework'
 import type { PickSource } from '@/utils/wework'
+import { RELEASE_REASONS, releaseReasonOf } from '@/utils/releaseReasons'
 import { statusMeta } from '@/utils/batchStatus'
 import './verify.css'
 
@@ -39,6 +40,11 @@ export default function Verify() {
   const [reason, setReason] = useState('')
   const [action, setAction] = useState('')
   const [reworkSaving, setReworkSaving] = useState(false)
+  // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）
+  const [releaseOpen, setReleaseOpen] = useState(false)
+  const [releaseCode, setReleaseCode] = useState('')
+  const [releaseNote, setReleaseNote] = useState('')
+  const [releaseSaving, setReleaseSaving] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
 
   const load = async (silent = false) => {
@@ -133,6 +139,38 @@ export default function Verify() {
     }
   }
 
+  /** 人工核验放行：locked/rechecking 时人工确认实物无问题，直接通过本批次（无需重传） */
+  const submitRelease = async () => {
+    if (!batch) return
+    const chosen = releaseReasonOf(releaseCode)
+    if (!chosen) {
+      Toast.show({ icon: 'fail', content: '请选择放行理由' })
+      return
+    }
+    const note = releaseNote.trim()
+    if (chosen.requires_note && !note) {
+      Toast.show({ icon: 'fail', content: '选择「其他」时请填写说明' })
+      return
+    }
+    const ok = await Dialog.confirm({
+      content: '人工放行后本批次视为核验通过，放行记录将计入审计日志。确认放行？'
+    })
+    if (!ok) return
+    setReleaseSaving(true)
+    try {
+      const d = await manualRelease(batch.id, chosen.code, chosen.requires_note ? note : undefined)
+      setBatch(d)
+      setReleaseOpen(false)
+      setReleaseCode('')
+      setReleaseNote('')
+      Toast.show({ icon: 'success', content: '已人工放行，本批次核验通过' })
+    } catch (e: any) {
+      Toast.show({ icon: 'fail', content: e?.response?.data?.detail || '放行失败' })
+    } finally {
+      setReleaseSaving(false)
+    }
+  }
+
   const status = batch?.status || 'ready'
   const batchStatus = statusMeta(status)
   const conclusionMeta = batch?.conclusion ? CONCLUSION_META[batch.conclusion] : null
@@ -166,8 +204,21 @@ export default function Verify() {
               {batch.target_gtin && <> / GTIN <b>{batch.target_gtin}</b></>}
               　· 已核验 {batch.last_round} 轮
             </div>
-            {(status === 'locked' || status === 'passed') && (
+            {(status === 'locked' || status === 'rechecking' || status === 'passed') && (
               <div className="chat-head__actions">
+                {(status === 'locked' || status === 'rechecking') && (
+                  <Button
+                    color="warning"
+                    size="small"
+                    onClick={() => {
+                      setReleaseCode('')
+                      setReleaseNote('')
+                      setReleaseOpen(true)
+                    }}
+                  >
+                    人工放行
+                  </Button>
+                )}
                 {status === 'locked' && (
                   <Button color="danger" size="small" onClick={() => setReworkOpen(true)}>录入整改</Button>
                 )}
@@ -193,7 +244,9 @@ export default function Verify() {
               {lockExpanded && (
                 <>
                   <div className="chat-lock__reason">{batch.fail_reason}</div>
-                  <div className="chat-lock__tip">请核对现场物料后点击「录入整改」填写原因与整改措施，再上传照片复检。</div>
+                  <div className="chat-lock__tip">
+                    请核对现场物料：实物无问题可点「人工放行」直接通过本批次；确属异常则点「录入整改」填写原因与整改措施，再上传照片复检。
+                  </div>
                 </>
               )}
             </div>
@@ -294,6 +347,55 @@ export default function Verify() {
         }}
         onClose={() => setReworkOpen(false)}
       />
+
+      {/* 人工核验放行 */}
+      <Modal
+        visible={releaseOpen}
+        title="人工核验放行"
+        content={
+          <div className="release-form">
+            <div className="release-form__label">放行理由（单选）</div>
+            <Radio.Group
+              value={releaseCode}
+              onChange={(v) => setReleaseCode(String(v))}
+            >
+              <div className="release-form__options">
+                {RELEASE_REASONS.map((r) => (
+                  <Radio key={r.code} value={r.code} className="release-form__option">
+                    {r.label}
+                  </Radio>
+                ))}
+              </div>
+            </Radio.Group>
+            {releaseReasonOf(releaseCode)?.requires_note && (
+              <>
+                <div className="release-form__label">补充说明（必填）</div>
+                <TextArea
+                  rows={3}
+                  maxLength={200}
+                  value={releaseNote}
+                  onChange={setReleaseNote}
+                  placeholder="请说明人工核验放行的具体理由"
+                />
+              </>
+            )}
+          </div>
+        }
+        actions={[
+          { key: 'cancel', text: '取消', disabled: releaseSaving },
+          {
+            key: 'ok',
+            text: releaseSaving ? '提交中…' : '通过此次核验',
+            primary: true,
+            disabled: releaseSaving || !releaseCode
+          }
+        ]}
+        onAction={(a) => {
+          if (a.key === 'ok') submitRelease()
+          else setReleaseOpen(false)
+        }}
+        onClose={() => setReleaseOpen(false)}
+      />
     </div>
   )
 }
@@ -378,7 +480,9 @@ function ResultCard({ payload, content }: { payload: any; content: string }) {
         <div className="result__note">所有比对行均已通过，可点击右上角「关闭归档」结束本批次；如需再次确认也可继续上传照片。</div>
       )}
       {conclusion === 'inconsistent' && (
-        <div className="result__note">请核对现场物料，点击右上角「录入整改」后重新上传照片复检。</div>
+        <div className="result__note">
+          请核对现场物料：实物无问题可点右上角「人工放行」直接通过；确属异常则点「录入整改」后重新上传照片复检。
+        </div>
       )}
       {conclusion === 'recognition_failed' && <div className="result__note">{content}</div>}
     </div>
