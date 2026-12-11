@@ -28,7 +28,7 @@ export function useKeycloakAuth() {
 
 interface KeycloakAuthProviderProps {
   children: ReactNode
-  onLoad?: 'login-required' | 'check-sso' | 'ignore'
+  onLoad?: 'login-required' | 'check-sso'
 }
 
 export function KeycloakAuthProvider({ children, onLoad = 'login-required' }: KeycloakAuthProviderProps) {
@@ -41,7 +41,7 @@ export function KeycloakAuthProvider({ children, onLoad = 'login-required' }: Ke
     if (keycloak?.authenticated) {
       const updated = await keycloak.updateToken(5000)
       if (updated) {
-        setToken(keycloak.token)
+        setToken(keycloak.token ?? null)
       }
     }
   }, [keycloak])
@@ -51,7 +51,7 @@ export function KeycloakAuthProvider({ children, onLoad = 'login-required' }: Ke
   }, [keycloak])
 
   const logout = useCallback(async () => {
-    await keycloak?.logout(window.location.origin)
+    await keycloak?.logout({ redirectUri: window.location.origin })
   }, [keycloak])
 
   useEffect(() => {
@@ -62,7 +62,7 @@ export function KeycloakAuthProvider({ children, onLoad = 'login-required' }: Ke
       // 单例 + 共享 init Promise，避免多实例争抢 authorization code
       initKeycloak(onLoad).then((authenticated) => {
         setAuthenticated(authenticated)
-        setToken(authenticated ? kc.token : null)
+        setToken(authenticated ? (kc.token ?? null) : null)
         setLoading(false)
       }).catch((error) => {
         console.error('Keycloak initialization failed:', error)

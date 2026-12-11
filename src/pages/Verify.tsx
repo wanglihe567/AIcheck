@@ -7,7 +7,7 @@ import {
 import type { Action } from 'antd-mobile/es/components/action-sheet'
 import { chatText, chatUpload, closeBatch, getBatch, manualRelease, rework } from '@/api/batches'
 import type { Batch, ChatMessage } from '@/api/batches'
-import { compressImage, validateFile } from '@/utils/image'
+import { validateFile } from '@/utils/image'
 import { isCanceled, pickFile, warmupWeworkSDK } from '@/utils/wework'
 import type { PickSource } from '@/utils/wework'
 import { RELEASE_REASONS, releaseReasonOf } from '@/utils/releaseReasons'
@@ -76,9 +76,9 @@ export default function Verify() {
     try {
       const file = await pickFile(source, 'image/*')
       validateFile(file, false)
-      const compressed = await compressImage(file)
       setProcessing(true)
-      const d = await chatUpload(batch.id, [compressed])
+      // 服务端已做压缩，前端直接上传原图
+      const d = await chatUpload(batch.id, [file])
       setBatch(d)
       if (d.conclusion === 'pass') Toast.show({ icon: 'success', content: '本轮核验全部一致，批次已解锁' })
       else if (d.conclusion === 'inconsistent') Toast.show({ icon: 'fail', content: '发现不一致项，批次已锁定，请录入整改' })

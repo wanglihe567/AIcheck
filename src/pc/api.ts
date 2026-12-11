@@ -128,14 +128,7 @@ export const manualRelease = (id: number, reasonCode: string, note?: string) =>
     .post(`/api/batches/${id}/manual-release`, note ? { reason_code: reasonCode, note } : { reason_code: reasonCode })
     .then((r) => r.data)
 
-// ---------------- users / audit ----------------
-export const listRoles = () => api.get('/api/roles').then((r) => r.data)
-export const listUsers = () => api.get('/api/users').then((r) => r.data)
-export const createUser = (d: any) => api.post('/api/users', d).then((r) => r.data)
-export const updateUser = (id: number, d: any) => api.put(`/api/users/${id}`, d).then((r) => r.data)
-export const resetUserPassword = (id: number, new_password: string) =>
-  api.post(`/api/users/${id}/reset-password`, { new_password }).then((r) => r.data)
-
+// ---------------- audit ----------------
 export const listAuditLogs = (params: any) => api.get('/api/audit-logs', { params }).then((r) => r.data)
 export const getStats = () => api.get('/api/stats').then((r) => r.data)
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { getKeycloak, initKeycloak, hasSystemAccess, REQUIRED_CLIENT_ROLE } from '@/utils/keycloak'
 import { isWework } from '@/utils/device'
 import { useUserStore } from '@/store/useUserStore'
@@ -10,8 +10,6 @@ interface Props {
 }
 
 export default function AuthGuard({ children }: Props) {
-  const location = useLocation()
-  const navigate = useNavigate()
   const { isLoggedIn, setKeycloakToken } = useUserStore()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

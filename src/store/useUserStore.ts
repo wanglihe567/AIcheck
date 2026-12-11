@@ -16,7 +16,7 @@ interface UserState {
   logout: () => void
 }
 
-export const useUserStore = create<UserState>((set, get) => ({
+export const useUserStore = create<UserState>((set) => ({
   token: getToken(),
   userInfo: null,
   isLoggedIn: !!getToken(),

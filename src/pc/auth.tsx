@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (keycloak?.authenticated) {
       const updated = await keycloak.updateToken(5000)
       if (updated) {
-        setToken(keycloak.token)
+        setToken(keycloak.token ?? null)
         if (keycloak.token) localStorage.setItem('token', keycloak.token)
       }
     }
@@ -75,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 单例 + 共享 init Promise，避免 StrictMode 双挂载导致 code 被消费两次
     initKeycloak('login-required').then((auth) => {
       setAuthenticated(auth)
-      setToken(auth ? kc.token : null)
+      setToken(auth ? (kc.token ?? null) : null)
       if (auth && kc.token) localStorage.setItem('token', kc.token)
       setLoading(false)
 

@@ -67,7 +67,8 @@ async function pickImageByWework(source: ImageSource): Promise<File> {
   const localId = await new Promise<string>((resolve, reject) => {
     window.wx.chooseImage({
       count: 1,
-      sizeType: ['compressed'],
+      // 服务端已做压缩，取原图上传
+      sizeType: ['original'],
       sourceType: [source],
       success: (res: any) => {
         const id = res?.localIds?.[0]

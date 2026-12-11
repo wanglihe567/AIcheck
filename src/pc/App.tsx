@@ -11,7 +11,6 @@ import {
   KeyOutlined,
   LogoutOutlined,
   SettingOutlined,
-  TeamOutlined,
   UnorderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons'
@@ -23,7 +22,6 @@ import Records from './pages/Records'
 import Groups from './pages/Groups'
 import Chat from './pages/Chat'
 import FieldConfig from './pages/FieldConfig'
-import Users from './pages/Users'
 import AuditLogs from './pages/AuditLogs'
 import { changePassword, errMsg } from './api'
 
@@ -84,7 +82,6 @@ function Shell() {
     can('batch:view') && { key: '/records', icon: <UnorderedListOutlined />, label: '核验记录' },
     can('config:view') && { key: '/groups', icon: <ApartmentOutlined />, label: '数据核对组' },
     can('config:view') && { key: '/config', icon: <SettingOutlined />, label: '字段配置' },
-    can('user:view') && { key: '/users', icon: <TeamOutlined />, label: '用户权限' },
     can('audit:view') && { key: '/audit', icon: <AuditOutlined />, label: '审计日志' },
   ].filter(Boolean) as { key: string; icon: any; label: string }[]
 
@@ -166,7 +163,6 @@ function Shell() {
             <Route path="/groups" element={<Groups />} />
             <Route path="/chat/:batchId" element={<Chat />} />
             <Route path="/config" element={<FieldConfig />} />
-            <Route path="/users" element={<Users />} />
             <Route path="/audit" element={<AuditLogs />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>

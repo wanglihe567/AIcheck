@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Card, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space,
-  Table, Tag, Typography, Upload, message,
+  Table, Tag, Tooltip, Typography, Upload, message,
 } from 'antd'
 import {
-  DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined,
+  DeleteOutlined, EditOutlined, ExclamationCircleOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import {
   CARRIERS, createGroup, deleteGroup, errMsg, getAppearanceHints, getGroup, getMaterialFields,
@@ -137,6 +137,12 @@ export default function Groups() {
     return m
   }, [rows])
 
+  // 物料外观提示为必填项：任一载体未配置时，禁止保存核对组（与保存按钮联动）
+  const missingHints = useMemo(
+    () => hintCarriers.filter((c) => !(hints[c.code] || '').trim()),
+    [hintCarriers, hints],
+  )
+
   const setCell = (idx: number, carrier: string, val: number | null) => {
     setRows((rs) => rs.map((r, i) => (i === idx ? { ...r, [carrier]: val } : r)))
   }
@@ -145,6 +151,10 @@ export default function Groups() {
 
   const doSave = async () => {
     if (!groupId) return
+    if (missingHints.length) {
+      message.error(`请先配置物料外观提示（必填）：${missingHints.map((c) => c.name).join('、')}`)
+      return
+    }
     const payload = rows
       .map((r) => {
         const o: Record<string, number> = {}
@@ -233,7 +243,7 @@ export default function Groups() {
     try {
       const d = await saveAppearanceHints(groupId, { [editHint.code]: text })
       setHints(d.appearance_hints || {})
-      message.success(text ? '外观描述已更新' : '已清除，回退系统默认描述')
+      message.success(text ? '外观描述已更新' : '已清除，需重新配置后才能保存核对组')
       setEditHint(null)
     } catch (e) {
       message.error(errMsg(e))
@@ -248,7 +258,7 @@ export default function Groups() {
     try {
       const d = await saveAppearanceHints(groupId, { [carrier.code]: '' })
       setHints(d.appearance_hints || {})
-      message.success(`已清除「${carrier.name}」的外观描述，回退系统默认`)
+      message.success(`已清除「${carrier.name}」的外观描述，需重新配置后才能保存核对组`)
     } catch (e) {
       message.error(errMsg(e))
     }
@@ -297,7 +307,12 @@ export default function Groups() {
   ]
 
   return (
-    <Row gutter={16}>
+    <>
+      <div style={{ color: '#ff4d4f', fontSize: 13, marginBottom: 12 }}>
+        <ExclamationCircleOutlined style={{ marginRight: 6 }} />
+        填写完整对比关系后再填写物料外观提示
+      </div>
+      <Row gutter={16}>
       <Col span={7} xl={6}>
         <Card
           title="数据核对组"
@@ -346,9 +361,23 @@ export default function Groups() {
             <Space>
               <Button icon={<ReloadOutlined />} onClick={() => groupId && loadGroup(groupId)}>重置</Button>
               {writable && (
-                <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={doSave} disabled={!groupId}>
-                  保存核对组
-                </Button>
+                <Tooltip
+                  title={
+                    missingHints.length
+                      ? `必填项未完成：请先配置物料外观提示（${missingHints.map((c) => c.name).join('、')}）`
+                      : undefined
+                  }
+                >
+                  <Button
+                    type="primary"
+                    icon={<SaveOutlined />}
+                    loading={saving}
+                    onClick={doSave}
+                    disabled={!groupId || missingHints.length > 0}
+                  >
+                    保存核对组
+                  </Button>
+                </Tooltip>
               )}
             </Space>
           }
@@ -382,9 +411,9 @@ export default function Groups() {
         </Card>
 
         <Card
-          title="物料外观提示"
+          title={<span><span style={{ color: '#ff4d4f', marginRight: 4 }}>*</span>物料外观提示</span>}
           style={{ marginTop: 16 }}
-          extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>用于 AI 识别时区分物料，未配置则使用系统默认描述</Typography.Text>}
+          extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>必填项：用于 AI 识别时区分物料，需为全部物料配置后方可保存核对组</Typography.Text>}
         >
           {!groupId ? (
             <Empty description="请先选择数据核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -406,7 +435,7 @@ export default function Groups() {
                         {hints[c.code]}
                       </Typography.Paragraph>
                     ) : (
-                      <Tag>未配置，使用默认</Tag>
+                      <Tag color="error">未配置（必填）</Tag>
                     ),
                 },
                 ...(writable
@@ -445,7 +474,7 @@ export default function Groups() {
                                 >
                                   编辑
                                 </Button>
-                                <Popconfirm title={`清除「${c.name}」的外观描述？`} onConfirm={() => doClearHint(c)}>
+                                <Popconfirm title={`清除「${c.name}」的外观描述？清除后需重新配置才能保存核对组`} onConfirm={() => doClearHint(c)}>
                                   <Button size="small" danger icon={<DeleteOutlined />}>清除</Button>
                                 </Popconfirm>
                               </>
@@ -494,7 +523,7 @@ export default function Groups() {
           showCount
           value={editHint?.value}
           onChange={(e) => setEditHint((p) => (p ? { ...p, value: e.target.value } : p))}
-          placeholder="描述该物料的外观特征（颜色、形状、印刷内容等）；清空后保存将回退系统默认描述"
+          placeholder="描述该物料的外观特征（颜色、形状、印刷内容等）；该项为必填，清空后保存将视为未配置，需重新配置才能保存核对组"
         />
       </Modal>
 
@@ -523,6 +552,7 @@ export default function Groups() {
         <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>{previewHint?.description}</Typography.Paragraph>
         <Alert type="info" showIcon message="对生成质量不满意可再传一张照片覆盖重新生成，也可在列表中点「编辑」手工修正" />
       </Modal>
-    </Row>
+      </Row>
+    </>
   )
 }

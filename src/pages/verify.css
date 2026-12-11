@@ -421,30 +421,3 @@
   padding: 8px 10px;
   font-size: 13px;
 }
-
-/* ---------- 人工核验放行 ---------- */
-
-.release-form__label {
-  margin: 4px 0 8px;
-  font-size: 13px;
-  color: #454a52;
-}
-
-.release-form__options {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  text-align: left;
-}
-
-.release-form__option {
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.release-form .adm-text-area {
-  background: #f5f6f8;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 13px;
-}

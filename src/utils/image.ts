@@ -1,4 +1,4 @@
-/** 图片校验、PDF 校验、base64 转换、压缩 */
+/** 图片校验、PDF 校验、base64 转换 */
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10MB
 const MAX_PDF_SIZE = 20 * 1024 * 1024 // 20MB
@@ -44,54 +44,4 @@ export function dataUrlToFile(dataUrl: string, fileName: string): File {
     bytes[i] = binary.charCodeAt(i)
   }
   return new File([bytes], fileName, { type: mime })
-}
-
-/**
- * 压缩图片：手机拍照原图动辄 3~5MB，弱网下必须压。
- * 按最长边缩放，输出 JPEG。
- */
-export function compressImage(file: File, maxEdge = 1600, quality = 0.8): Promise<File> {
-  // 已经很小就不折腾了
-  if (file.size <= 500 * 1024) return Promise.resolve(file)
-
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file)
-    const img = new Image()
-
-    img.onload = () => {
-      URL.revokeObjectURL(url)
-      const scale = Math.min(1, maxEdge / Math.max(img.width, img.height))
-      const width = Math.round(img.width * scale)
-      const height = Math.round(img.height * scale)
-
-      const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
-      const ctx = canvas.getContext('2d')
-      if (!ctx) {
-        resolve(file)
-        return
-      }
-      ctx.drawImage(img, 0, 0, width, height)
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) {
-            resolve(file)
-            return
-          }
-          const name = file.name.replace(/\.\w+$/, '') + '.jpg'
-          resolve(new File([blob], name, { type: 'image/jpeg' }))
-        },
-        'image/jpeg',
-        quality
-      )
-    }
-
-    img.onerror = () => {
-      URL.revokeObjectURL(url)
-      reject(new Error('图片读取失败'))
-    }
-
-    img.src = url
-  })
 }

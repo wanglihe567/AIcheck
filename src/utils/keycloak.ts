@@ -13,13 +13,9 @@ export const keycloakConfig = {
 
 /**
  * 创建 Keycloak 实例
- * @param onLoad - 初始化时的行为
- *   - 'login-required': 未登录则跳转到登录页
- *   - 'check-sso': 检查 SSO 状态，未登录也不跳转
- *   - 'ignore': 不自动跳转
  * @returns Keycloak 实例
  */
-export function createKeycloak(onLoad: 'login-required' | 'check-sso' | 'ignore' = 'login-required') {
+export function createKeycloak() {
   return new Keycloak({
     url: keycloakConfig.url,
     realm: keycloakConfig.realm,
@@ -59,7 +55,7 @@ export function hasSystemAccess(kc: Keycloak | null | undefined): boolean {
 }
 
 export function initKeycloak(
-  onLoad: 'login-required' | 'check-sso' | 'ignore' = 'login-required',
+  onLoad: 'login-required' | 'check-sso' = 'login-required',
   idpHint?: string
 ): Promise<boolean> {
   const kc = getKeycloak()
