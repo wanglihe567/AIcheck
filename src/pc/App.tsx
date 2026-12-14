@@ -63,7 +63,7 @@ function Shell() {
   // 登录校验通过后再校验一层权限：
   // tokenParsed.resource_access.ebmedical_verification.roles 需含 dv-system-access，否则显示无权限页面
   if (!hasSystemAccess(keycloak)) {
-    return <NoPermission username={user.real_name || user.username} onLogout={logout} />
+    return <NoPermission onLogout={logout} />
   }
 
   // 已登录但后端未授予任何业务权限：提示去 Keycloak 分配角色

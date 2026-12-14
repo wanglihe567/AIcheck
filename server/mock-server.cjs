@@ -257,6 +257,16 @@ app.get('/api/groups/:id', (req, res) => {
   })
 })
 
+// 从金蝶按任务单号拉取基线（与 PC / 移动端 POST /api/groups/{id}/baseline-from-kingdee 一致）
+app.post('/api/groups/:id/baseline-from-kingdee', async (req, res) => {
+  const orderNo = String(req.body?.order_no || '').trim()
+  if (!orderNo) return res.status(400).json({ detail: '任务单号不能为空' })
+  await sleep(800)
+  const gid = Number(req.params.id)
+  console.log(`[Mock] 核对组 ${gid} 按任务单号 ${orderNo} 从金蝶拉取基线`)
+  res.json(targetOptions[gid] || { lots: [], gtins: [] })
+})
+
 // ---------- 数据核对批次 / AI 核验会话（与 PC 端接口、字段一致） ----------
 const batches = new Map()
 let batchSeq = 1

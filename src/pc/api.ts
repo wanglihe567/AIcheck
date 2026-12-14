@@ -91,6 +91,9 @@ export const editBaseline = (groupId: number, carrier: string, data: any) =>
   api.put(`/api/groups/${groupId}/baseline/${carrier}`, { data }).then((r) => r.data)
 export const getTargetOptions = (groupId: number) =>
   api.get(`/api/groups/${groupId}/target-options`).then((r) => r.data)
+/** 从金蝶按任务单号拉取基线（与移动端同一接口）：返回本次可选的批号 / GTIN */
+export const fetchBaselineFromKingdee = (groupId: number, orderNo: string) =>
+  api.post(`/api/groups/${groupId}/baseline-from-kingdee`, { order_no: orderNo }).then((r) => r.data)
 
 // ---------------- 物料外观提示（AI 识别区分物料用） ----------------
 export const getAppearanceHints = (groupId: number) =>

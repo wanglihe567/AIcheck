@@ -56,11 +56,7 @@ export default function AuthGuard({ children }: Props) {
 
   // 已登录但无 dv-system-access 角色：显示无权限页面（移动端不显示「退出登录」按钮）
   if (noPermission) {
-    return (
-      <NoPermission
-        username={getKeycloak().tokenParsed?.name || getKeycloak().tokenParsed?.kd_username}
-      />
-    )
+    return <NoPermission />
   }
 
   if (error || !isLoggedIn) {

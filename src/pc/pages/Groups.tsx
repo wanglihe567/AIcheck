@@ -4,7 +4,8 @@ import {
   Table, Tag, Tooltip, Typography, Upload, message,
 } from 'antd'
 import {
-  DeleteOutlined, EditOutlined, ExclamationCircleOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined,
+  ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, EditOutlined, ExclamationCircleOutlined, PlusOutlined,
+  ReloadOutlined, SaveOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import {
   CARRIERS, createGroup, deleteGroup, errMsg, getAppearanceHints, getGroup, getMaterialFields,
@@ -42,6 +43,8 @@ export default function Groups() {
   const [groups, setGroups] = useState<GroupItem[]>([])
   const [fields, setFields] = useState<Record<string, MatField[]>>({})
   const [groupId, setGroupId] = useState<number | null>(null)
+  // 右侧配置步骤：比对关系配置 → 物料外观提示（外观提示不再卡住下一步）
+  const [step, setStep] = useState<'rows' | 'hints'>('rows')
   const [rows, setRows] = useState<RowCells[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -51,10 +54,13 @@ export default function Groups() {
   // 物料外观提示（AI 识别区分物料用）：可配置载体清单 + 当前描述 + 生成/编辑态
   const [hintCarriers, setHintCarriers] = useState<{ code: string; name: string }[]>([])
   const [hints, setHints] = useState<Record<string, string>>({})
-  const [genLoading, setGenLoading] = useState<Record<string, boolean>>({})
+  // 外观提示草稿：编辑/清除只改本地，点「保存」才随比对关系一起写库，
+  // 保证未保存完成前服务端核对组数据不被更新；null 表示无改动
+  const [hintDraft, setHintDraft] = useState<Record<string, string> | null>(null)
+  // 待生成照片：选片只存本地，点「保存」时才真正调 AI 生成并写库，避免上传照片提前更新核对组数据
+  const [pendingFiles, setPendingFiles] = useState<Record<string, File>>({})
   const [editHint, setEditHint] = useState<{ code: string; name: string; value: string } | null>(null)
   const [editHintSaving, setEditHintSaving] = useState(false)
-  const [previewHint, setPreviewHint] = useState<{ code: string; name: string; description: string } | null>(null)
   // 切换核对组时丢弃过期响应，避免 A 组结果刷进 B 组
   const loadSeq = useRef(0)
 
@@ -77,6 +83,8 @@ export default function Groups() {
 
   const loadGroup = async (id: number) => {
     const seq = ++loadSeq.current
+    // 切换 / 重新加载核对组时回到比对关系配置步骤
+    setStep('rows')
     setLoading(true)
     try {
       const g = await getGroup(id)
@@ -99,6 +107,9 @@ export default function Groups() {
       setRows(mapped.length ? mapped : [{ ...EMPTY_ROW }])
       setHintCarriers(hintData?.carriers || [])
       setHints(hintData?.appearance_hints || {})
+      // 重新加载后丢弃未保存草稿与待生成照片，展示服务端最新数据
+      setHintDraft(null)
+      setPendingFiles({})
     } catch (e) {
       message.error(errMsg(e))
     } finally {
@@ -137,10 +148,16 @@ export default function Groups() {
     return m
   }, [rows])
 
+  // 界面展示用外观提示：服务端数据 + 本地草稿（未保存的改动）
+  const hintView = useMemo(() => ({ ...hints, ...(hintDraft || {}) }), [hints, hintDraft])
+  // 是否已配置：有描述文本，或有待生成照片
+  const hintConfigured = (code: string) => !!(hintView[code] || '').trim() || !!pendingFiles[code]
+
   // 物料外观提示为必填项：任一载体未配置时，禁止保存核对组（与保存按钮联动）
   const missingHints = useMemo(
-    () => hintCarriers.filter((c) => !(hints[c.code] || '').trim()),
-    [hintCarriers, hints],
+    () => hintCarriers.filter((c) => !hintConfigured(c.code)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hintCarriers, hintView, pendingFiles],
   )
 
   const setCell = (idx: number, carrier: string, val: number | null) => {
@@ -149,12 +166,8 @@ export default function Groups() {
   const addRow = () => setRows((rs) => [...rs, { ...EMPTY_ROW }])
   const delRow = (idx: number) => setRows((rs) => rs.filter((_, i) => i !== idx))
 
-  const doSave = async () => {
-    if (!groupId) return
-    if (missingHints.length) {
-      message.error(`请先配置物料外观提示（必填）：${missingHints.map((c) => c.name).join('、')}`)
-      return
-    }
+  /** 校验比对关系并生成保存 payload；失败时提示并返回 null */
+  const buildRowsPayload = (): Record<string, number>[] | null => {
     const payload = rows
       .map((r) => {
         const o: Record<string, number> = {}
@@ -167,16 +180,45 @@ export default function Groups() {
     const bad = payload.findIndex((o) => Object.keys(o).length === 1)
     if (bad >= 0) {
       message.error(`第 ${bad + 1} 行只选了 1 个物料字段，一行至少需要 2 个物料才能比对`)
-      return
+      return null
     }
     if (!payload.length) {
       message.error('请至少配置一行比对关系')
+      return null
+    }
+    return payload
+  }
+
+  /** 下一步：仅校验比对关系即进入物料外观提示（外观提示不再卡住本步） */
+  const goNext = () => {
+    if (!groupId) return
+    if (!buildRowsPayload()) return
+    setStep('hints')
+  }
+
+  /** 保存（外观提示步骤）：外观提示为必填，全部完成后才更新核对组数据 */
+  const doSave = async () => {
+    if (!groupId) return
+    if (missingHints.length) {
+      message.error(`请先配置物料外观提示（必填）：${missingHints.map((c) => c.name).join('、')}`)
       return
     }
+    const payload = buildRowsPayload()
+    if (!payload) return
     setSaving(true)
     try {
+      // 外观提示在此刻才写库：待生成照片先调 AI 生成，再写文本草稿，最后写比对关系；
+      // 未点「保存」前服务端核对组数据保持不变
+      for (const c of hintCarriers) {
+        const f = pendingFiles[c.code]
+        if (f) await uploadAppearanceHint(groupId, c.code, f)
+      }
+      if (hintDraft) await saveAppearanceHints(groupId, hintDraft)
       await saveGroupRows(groupId, payload)
-      message.success(`核对组已保存（${payload.length} 行比对关系）`)
+      message.success(`核对组已保存（${payload.length} 行比对关系 + 物料外观提示）`)
+      setHintDraft(null)
+      setPendingFiles({})
+      setStep('rows')
       loadGroups(groupId)
     } catch (e) {
       message.error(errMsg(e))
@@ -220,48 +262,42 @@ export default function Groups() {
     }
   }
 
-  /** 上传物料照片 → AI 生成外观描述（约 5~15s，按钮 loading） */
-  const handleGenHint = (carrier: { code: string; name: string }, file: File) => {
+  /** 选择物料照片放入待生成：点「保存」时才真正调 AI 生成并写库，保证未保存前不更新核对组数据 */
+  const pickHintFile = (carrier: { code: string; name: string }, file: File) => {
     if (!groupId) return
-    const gid = groupId
-    setGenLoading((m) => ({ ...m, [carrier.code]: true }))
-    uploadAppearanceHint(gid, carrier.code, file)
-      .then((d) => {
-        setHints(d.appearance_hints || {})
-        setPreviewHint({ code: carrier.code, name: carrier.name, description: d.description || '' })
-        message.success(`「${carrier.name}」外观描述已生成`)
-      })
-      .catch((e) => message.error(errMsg(e)))
-      .finally(() => setGenLoading((m) => ({ ...m, [carrier.code]: false })))
+    setPendingFiles((prev) => ({ ...prev, [carrier.code]: file }))
+    // 照片将重新生成描述，清掉该载体的草稿文本避免冲突
+    setHintDraft((prev) => {
+      if (!prev || !(carrier.code in prev)) return prev
+      const next = { ...prev }
+      delete next[carrier.code]
+      return next
+    })
+    message.success(`已选择「${carrier.name}」照片，点击「保存」时将生成外观描述并一并写入`)
   }
 
-  /** 编辑保存 / 清空保存（空串 = 删除回退默认） */
+  /** 编辑 / 清空（空串 = 未配置）：只改本地草稿，保存时才写库 */
   const submitHintEdit = async () => {
     if (!editHint || !groupId) return
     const text = editHint.value.trim()
     setEditHintSaving(true)
-    try {
-      const d = await saveAppearanceHints(groupId, { [editHint.code]: text })
-      setHints(d.appearance_hints || {})
-      message.success(text ? '外观描述已更新' : '已清除，需重新配置后才能保存核对组')
-      setEditHint(null)
-    } catch (e) {
-      message.error(errMsg(e))
-    } finally {
-      setEditHintSaving(false)
-    }
+    setHintDraft((prev) => ({ ...(prev ?? hints), [editHint.code]: text }))
+    message.success(text ? '外观描述已更新，点击「保存」后才会更新核对组数据' : '已清除，需重新配置并点击「保存」')
+    setEditHint(null)
+    setEditHintSaving(false)
   }
 
-  /** 清除某载体外观描述（回退内置默认） */
-  const doClearHint = async (carrier: { code: string; name: string }) => {
+  /** 清除某载体外观配置（置为未配置）：只改本地草稿 / 待生成照片，保存时才写库 */
+  const doClearHint = (carrier: { code: string; name: string }) => {
     if (!groupId) return
-    try {
-      const d = await saveAppearanceHints(groupId, { [carrier.code]: '' })
-      setHints(d.appearance_hints || {})
-      message.success(`已清除「${carrier.name}」的外观描述，需重新配置后才能保存核对组`)
-    } catch (e) {
-      message.error(errMsg(e))
-    }
+    setPendingFiles((prev) => {
+      if (!(carrier.code in prev)) return prev
+      const next = { ...prev }
+      delete next[carrier.code]
+      return next
+    })
+    setHintDraft((prev) => ({ ...(prev ?? hints), [carrier.code]: '' }))
+    message.success(`已清除「${carrier.name}」的外观描述，需重新配置并点击「保存」`)
   }
 
   const current = groups.find((g) => g.id === groupId)
@@ -310,7 +346,7 @@ export default function Groups() {
     <>
       <div style={{ color: '#ff4d4f', fontSize: 13, marginBottom: 12 }}>
         <ExclamationCircleOutlined style={{ marginRight: 6 }} />
-        填写完整对比关系后再填写物料外观提示
+        填写完对比关系后点击下一步填写外观物料提示。
       </div>
       <Row gutter={16}>
       <Col span={7} xl={6}>
@@ -355,29 +391,16 @@ export default function Groups() {
         </Card>
       </Col>
       <Col span={17} xl={18}>
+        {step === 'rows' ? (
         <Card
           title={current ? `比对关系配置 - ${current.name}` : '比对关系配置'}
           extra={
             <Space>
               <Button icon={<ReloadOutlined />} onClick={() => groupId && loadGroup(groupId)}>重置</Button>
               {writable && (
-                <Tooltip
-                  title={
-                    missingHints.length
-                      ? `必填项未完成：请先配置物料外观提示（${missingHints.map((c) => c.name).join('、')}）`
-                      : undefined
-                  }
-                >
-                  <Button
-                    type="primary"
-                    icon={<SaveOutlined />}
-                    loading={saving}
-                    onClick={doSave}
-                    disabled={!groupId || missingHints.length > 0}
-                  >
-                    保存核对组
-                  </Button>
-                </Tooltip>
+                <Button type="primary" icon={<ArrowRightOutlined />} onClick={goNext} disabled={!groupId}>
+                  下一步
+                </Button>
               )}
             </Space>
           }
@@ -409,12 +432,42 @@ export default function Groups() {
             </>
           )}
         </Card>
-
+        ) : (
         <Card
-          title={<span><span style={{ color: '#ff4d4f', marginRight: 4 }}>*</span>物料外观提示</span>}
-          style={{ marginTop: 16 }}
-          extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>必填项：用于 AI 识别时区分物料，需为全部物料配置后方可保存核对组</Typography.Text>}
+          title={<span><span style={{ color: '#ff4d4f', marginRight: 4 }}>*</span>{current ? `物料外观提示 - ${current.name}` : '物料外观提示'}</span>}
+          extra={
+            <Space>
+              {(hintDraft || Object.keys(pendingFiles).length > 0) && (
+                <Tag color="orange" style={{ marginInlineEnd: 0 }}>有未保存改动</Tag>
+              )}
+              <Button icon={<ArrowLeftOutlined />} onClick={() => setStep('rows')}>上一步</Button>
+              {writable && (
+                <Tooltip
+                  title={
+                    missingHints.length
+                      ? `必填项未完成：请先配置物料外观提示（${missingHints.map((c) => c.name).join('、')}）`
+                      : undefined
+                  }
+                >
+                  <Button
+                    type="primary"
+                    icon={<SaveOutlined />}
+                    loading={saving}
+                    onClick={doSave}
+                    disabled={!groupId || missingHints.length > 0}
+                  >
+                    保存
+                  </Button>
+                </Tooltip>
+              )}
+            </Space>
+          }
         >
+          <Alert
+            type="info" showIcon style={{ marginBottom: 12 }}
+            message="物料外观提示为必填项"
+            description="用于 AI 识别时区分物料；照片在点击「保存」时才进行 AI 生成，并与文本描述、比对关系一起写库；未保存完成前不会更新服务端核对组数据。"
+          />
           {!groupId ? (
             <Empty description="请先选择数据核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />
           ) : (
@@ -430,9 +483,11 @@ export default function Groups() {
                 {
                   title: '当前描述',
                   render: (_: any, c: { code: string }) =>
-                    hints[c.code] ? (
+                    pendingFiles[c.code] ? (
+                      <Tag color="orange">已选照片，待生成（保存时一并生成写入）</Tag>
+                    ) : hintView[c.code] ? (
                       <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: '展开' }}>
-                        {hints[c.code]}
+                        {hintView[c.code]}
                       </Typography.Paragraph>
                     ) : (
                       <Tag color="error">未配置（必填）</Tag>
@@ -457,27 +512,27 @@ export default function Groups() {
                                   message.error('图片不能超过 10MB')
                                   return false
                                 }
-                                handleGenHint(c, file)
+                                pickHintFile(c, file)
                                 return false
                               }}
                             >
-                              <Button size="small" icon={<UploadOutlined />} loading={!!genLoading[c.code]}>
-                                {hints[c.code] ? '重新生成' : '上传照片生成'}
+                              <Button size="small" icon={<UploadOutlined />}>
+                                {pendingFiles[c.code] ? '重选照片' : hintView[c.code] ? '重新生成' : '上传照片生成'}
                               </Button>
                             </Upload>
-                            {hints[c.code] && (
-                              <>
-                                <Button
-                                  size="small"
-                                  icon={<EditOutlined />}
-                                  onClick={() => setEditHint({ code: c.code, name: c.name, value: hints[c.code] })}
-                                >
-                                  编辑
-                                </Button>
-                                <Popconfirm title={`清除「${c.name}」的外观描述？清除后需重新配置才能保存核对组`} onConfirm={() => doClearHint(c)}>
-                                  <Button size="small" danger icon={<DeleteOutlined />}>清除</Button>
-                                </Popconfirm>
-                              </>
+                            {hintView[c.code] && !pendingFiles[c.code] && (
+                              <Button
+                                size="small"
+                                icon={<EditOutlined />}
+                                onClick={() => setEditHint({ code: c.code, name: c.name, value: hintView[c.code] })}
+                              >
+                                编辑
+                              </Button>
+                            )}
+                            {(hintView[c.code] || pendingFiles[c.code]) && (
+                              <Popconfirm title={`清除「${c.name}」的外观配置？清除后需重新配置才能保存`} onConfirm={() => doClearHint(c)}>
+                                <Button size="small" danger icon={<DeleteOutlined />}>清除</Button>
+                              </Popconfirm>
                             )}
                           </Space>
                         ),
@@ -488,6 +543,7 @@ export default function Groups() {
             />
           )}
         </Card>
+        )}
       </Col>
 
       <Modal
@@ -523,35 +579,10 @@ export default function Groups() {
           showCount
           value={editHint?.value}
           onChange={(e) => setEditHint((p) => (p ? { ...p, value: e.target.value } : p))}
-          placeholder="描述该物料的外观特征（颜色、形状、印刷内容等）；该项为必填，清空后保存将视为未配置，需重新配置才能保存核对组"
+          placeholder="描述该物料的外观特征（颜色、形状、印刷内容等）；该项为必填，清空后保存将视为未配置，需重新配置后才能保存"
         />
       </Modal>
 
-      <Modal
-        title={previewHint ? `生成的外观描述 - ${previewHint.name}` : ''}
-        open={!!previewHint}
-        onCancel={() => setPreviewHint(null)}
-        footer={
-          previewHint && (
-            <Space>
-              <Upload
-                accept=".jpg,.jpeg,.png,.bmp,.webp"
-                showUploadList={false}
-                beforeUpload={(file) => {
-                  handleGenHint({ code: previewHint.code, name: previewHint.name }, file)
-                  return false
-                }}
-              >
-                <Button icon={<UploadOutlined />} loading={!!genLoading[previewHint.code]}>再传一张重新生成</Button>
-              </Upload>
-              <Button type="primary" onClick={() => setPreviewHint(null)}>确认</Button>
-            </Space>
-          )
-        }
-      >
-        <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>{previewHint?.description}</Typography.Paragraph>
-        <Alert type="info" showIcon message="对生成质量不满意可再传一张照片覆盖重新生成，也可在列表中点「编辑」手工修正" />
-      </Modal>
       </Row>
     </>
   )

@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Alert, Button, Card, Col, Empty, Form, Image, Input, Row, Select, Space, Spin, Steps,
-  Table, Tag, Typography, message,
+  Alert, Button, Card, Col, Empty, Form, Image, Input, Row, Segmented, Select, Space, Spin,
+  Steps, Table, Tag, Typography, message,
 } from 'antd'
 import {
   ArrowLeftOutlined, ArrowRightOutlined, CheckCircleOutlined, CloudUploadOutlined,
   EditOutlined, MessageOutlined, PlusOutlined, ReloadOutlined, SaveOutlined,
 } from '@ant-design/icons'
 import {
-  createBatch, editBaseline, errMsg, getGroup, getTargetOptions, listBatches,
-  listGroups, uploadBaseline,
+  createBatch, editBaseline, errMsg, fetchBaselineFromKingdee, getGroup, getTargetOptions,
+  listBatches, listGroups, uploadBaseline,
 } from '../api'
 import { useAuth } from '../auth'
 import { statusTag } from '../App'
@@ -54,6 +54,12 @@ export default function Workbench() {
   const [openBatches, setOpenBatches] = useState<any[]>([])
   // 本次进入工作台的基线：不复用服务端存量数据，必须重新上传识别
   const [baseline, setBaseline] = useState<any>({ task_order: null, vendor_code: null, check: null })
+  // 第二步初始化方式：照片识别 / 从金蝶获取（与移动端保持一致，PC 端仅提供手动输入）
+  const [initMode, setInitMode] = useState<'upload' | 'kingdee'>('upload')
+  // 金蝶取数结果：是否已就绪 + 本次返回的核验指针（批号 / GTIN）
+  const [kingdee, setKingdee] = useState<{ ready: boolean; lots: string[]; gtins: string[] }>({
+    ready: false, lots: [], gtins: [],
+  })
 
   useEffect(() => {
     listGroups().then((d) => {
@@ -70,6 +76,8 @@ export default function Workbench() {
     setGroup(g)
     // 忽略服务端已有的基线，强制走「重新上传」流程
     setBaseline({ task_order: null, vendor_code: null, check: null })
+    // 换组后金蝶取数结果失效
+    setKingdee({ ready: false, lots: [], gtins: [] })
     return g
   }
 
@@ -105,8 +113,18 @@ export default function Workbench() {
     }
   }, [groupId])
 
-  const baselineReady = !!baseline?.task_order && !!baseline?.vendor_code && !!baseline?.check?.ok
+  // 基线就绪判定：金蝶方式取数成功即就绪；照片方式需双载体识别且交叉校验通过
+  const baselineReady = initMode === 'kingdee'
+    ? kingdee.ready
+    : (!!baseline?.task_order && !!baseline?.vendor_code && !!baseline?.check?.ok)
   const resumeBatches = openBatches.filter((b) => b.group_id === groupId)
+
+  /** 切换第二步初始化方式：切换即清空金蝶取数结果 */
+  const switchInitMode = (mode: 'upload' | 'kingdee') => {
+    if (mode === initMode) return
+    setInitMode(mode)
+    setKingdee({ ready: false, lots: [], gtins: [] })
+  }
 
   const selectGroup = (id: number) => {
     setGroupId(id)
@@ -212,6 +230,10 @@ export default function Workbench() {
         <StepBaseline
           group={group}
           baseline={baseline}
+          initMode={initMode}
+          onSwitchMode={switchInitMode}
+          kingdee={kingdee}
+          onKingdeeChange={setKingdee}
           onReload={refreshBaseline}
           onRefresh={reloadSessionBaseline}
           onBack={() => setStep(0)}
@@ -223,6 +245,8 @@ export default function Workbench() {
       {step === 2 && group && (
         <StepCreateBatch
           group={group}
+          source={initMode}
+          pointer={initMode === 'kingdee' ? kingdee : null}
           onBack={() => setStep(1)}
           onCreated={(id: number) => nav(`/chat/${id}`)}
         />
@@ -233,9 +257,13 @@ export default function Workbench() {
 
 // ---------------------------------------------------------------- 第二步：基线初始化
 
-function StepBaseline({ group, baseline, onReload, onRefresh, onBack, onNext, canEdit }: {
+function StepBaseline({ group, baseline, initMode, onSwitchMode, kingdee, onKingdeeChange, onReload, onRefresh, onBack, onNext, canEdit }: {
   group: any
   baseline: any
+  initMode: 'upload' | 'kingdee'
+  onSwitchMode: (mode: 'upload' | 'kingdee') => void
+  kingdee: { ready: boolean; lots: string[]; gtins: string[] }
+  onKingdeeChange: (next: { ready: boolean; lots: string[]; gtins: string[] }) => void
   onReload: (carrier: 'task_order' | 'vendor_code') => void
   onRefresh: () => void
   onBack: () => void
@@ -246,40 +274,61 @@ function StepBaseline({ group, baseline, onReload, onRefresh, onBack, onNext, ca
   const toFields = useMemo(() => carrierFields(group.rows, 'task_order'), [group])
   const vcFields = useMemo(() => carrierFields(group.rows, 'vendor_code'), [group])
   const bothUploaded = !!baseline?.task_order && !!baseline?.vendor_code
-  const ready = bothUploaded && !!check?.ok
+  // 金蝶方式取数成功即就绪；照片方式需双载体上传且交叉校验通过
+  const ready = initMode === 'kingdee' ? kingdee.ready : (bothUploaded && !!check?.ok)
 
   return (
     <div>
-      <Alert
-        type="warning" showIcon style={{ marginBottom: 16 }}
-        message="每次进入核验工作台都需要重新上传任务单与厂商代码照片，系统不复用历史基线数据。"
+      <Segmented
+        block
+        value={initMode}
+        onChange={(v) => onSwitchMode(v as 'upload' | 'kingdee')}
+        options={[
+          { label: '照片识别', value: 'upload' },
+          { label: '从金蝶获取', value: 'kingdee' },
+        ]}
+        style={{ marginBottom: 16 }}
       />
-      <Row gutter={16}>
-        <Col span={12}>
-          <BaselineCard
-            title="生产任务单（基线）"
-            carrier="task_order"
-            groupId={group.id}
-            fields={toFields}
-            data={baseline?.task_order}
-            canEdit={canEdit}
-            onChanged={() => onReload('task_order')}
-          />
-        </Col>
-        <Col span={12}>
-          <BaselineCard
-            title="厂商代码（基线）"
-            carrier="vendor_code"
-            groupId={group.id}
-            fields={vcFields}
-            data={baseline?.vendor_code}
-            canEdit={canEdit}
-            onChanged={() => onReload('vendor_code')}
-          />
-        </Col>
-      </Row>
 
-      {bothUploaded && (
+      {initMode === 'kingdee' && (
+        <KingdeePanel group={group} kingdee={kingdee} onKingdeeChange={onKingdeeChange} />
+      )}
+
+      {initMode === 'upload' && (
+        <Alert
+          type="warning" showIcon style={{ marginBottom: 16 }}
+          message="每次进入核验工作台都需要重新上传任务单与厂商代码照片，系统不复用历史基线数据。"
+        />
+      )}
+
+      {initMode === 'upload' && (
+        <Row gutter={16}>
+          <Col span={12}>
+            <BaselineCard
+              title="生产任务单（基线）"
+              carrier="task_order"
+              groupId={group.id}
+              fields={toFields}
+              data={baseline?.task_order}
+              canEdit={canEdit}
+              onChanged={() => onReload('task_order')}
+            />
+          </Col>
+          <Col span={12}>
+            <BaselineCard
+              title="厂商代码（基线）"
+              carrier="vendor_code"
+              groupId={group.id}
+              fields={vcFields}
+              data={baseline?.vendor_code}
+              canEdit={canEdit}
+              onChanged={() => onReload('vendor_code')}
+            />
+          </Col>
+        </Row>
+      )}
+
+      {initMode === 'upload' && bothUploaded && (
         <Card size="small" type="inner" title="任务单 × 厂商代码 交叉校验" style={{ marginTop: 16 }}>
           {check?.ok ? (
             <Alert
@@ -329,6 +378,67 @@ function StepBaseline({ group, baseline, onReload, onRefresh, onBack, onNext, ca
         </Space>
       </div>
     </div>
+  )
+}
+
+/** 方式二：手动输入任务单号，从金蝶拉取基线（与移动端功能一致，不提供扫码） */
+function KingdeePanel({ group, kingdee, onKingdeeChange }: {
+  group: any
+  kingdee: { ready: boolean; lots: string[]; gtins: string[] }
+  onKingdeeChange: (next: { ready: boolean; lots: string[]; gtins: string[] }) => void
+}) {
+  const [orderNo, setOrderNo] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const fetchKingdee = async () => {
+    const no = orderNo.trim()
+    if (!no) {
+      message.warning('请输入生产任务单号')
+      return
+    }
+    setLoading(true)
+    try {
+      const d = await fetchBaselineFromKingdee(group.id, no)
+      onKingdeeChange({ ready: true, lots: d.lots || [], gtins: d.gtins || [] })
+      message.success('已获取金蝶数据')
+    } catch (e) {
+      onKingdeeChange({ ready: false, lots: [], gtins: [] })
+      message.error(errMsg(e))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Card title="按任务单号从金蝶获取基线">
+      <Alert
+        type="info" showIcon style={{ marginBottom: 16 }}
+        message="输入生产任务单号后直接从金蝶拉取基线数据，无需上传任务单 / 厂商代码照片。"
+      />
+      <Space.Compact style={{ width: '100%', maxWidth: 560 }}>
+        <Input
+          placeholder="请输入生产任务单号"
+          value={orderNo}
+          onChange={(e) => setOrderNo(e.target.value)}
+          onPressEnter={fetchKingdee}
+          allowClear
+        />
+        <Button type="primary" loading={loading} disabled={!orderNo.trim()} onClick={fetchKingdee}>
+          获取金蝶数据
+        </Button>
+      </Space.Compact>
+      {kingdee.ready && (
+        <Alert
+          type="success" showIcon style={{ marginTop: 16 }}
+          message="已从金蝶获取基线数据，可进入下一步创建核验批次"
+          description={
+            kingdee.lots.length
+              ? `生产批号：${kingdee.lots.join('、')}${kingdee.gtins.length ? `；GTIN：${kingdee.gtins.join('、')}` : ''}`
+              : undefined
+          }
+        />
+      )}
+    </Card>
   )
 }
 
@@ -499,8 +609,10 @@ function BaselineCard({ title, carrier, groupId, fields, data, canEdit, onChange
 
 // ---------------------------------------------------------------- 第三步：创建批次
 
-function StepCreateBatch({ group, onBack, onCreated }: {
+function StepCreateBatch({ group, source, pointer, onBack, onCreated }: {
   group: any
+  source: 'upload' | 'kingdee'
+  pointer: { lots: string[]; gtins: string[] } | null
   onBack: () => void
   onCreated: (id: number) => void
 }) {
@@ -511,11 +623,17 @@ function StepCreateBatch({ group, onBack, onCreated }: {
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
+    // 金蝶方式直接复用本次取数返回的批号 / GTIN；照片方式从基线识别结果拉取
+    if (pointer) {
+      setLots(pointer.lots || [])
+      setGtins(pointer.gtins || [])
+      return
+    }
     getTargetOptions(group.id).then((d) => {
       setLots(d.lots || [])
       setGtins(d.gtins || [])
     }).catch((e) => message.error(errMsg(e)))
-  }, [group.id])
+  }, [group.id, pointer])
 
   const submit = async () => {
     if (!lot) {
@@ -568,9 +686,15 @@ function StepCreateBatch({ group, onBack, onCreated }: {
             <Space direction="vertical" size={6}>
               <div><Text type="secondary">核对组：</Text><Text strong>{group.name}</Text></div>
               <div><Text type="secondary">比对行数：</Text><Text strong>{group.row_count ?? group.rows?.length ?? 0} 行</Text></div>
-              <div><Text type="secondary">任务单基线：</Text><Tag color="success">已识别</Tag></div>
-              <div><Text type="secondary">厂商代码基线：</Text><Tag color="success">已识别</Tag></div>
-              <div><Text type="secondary">交叉校验：</Text><Tag color="success">通过</Tag></div>
+              {source === 'kingdee' ? (
+                <div><Text type="secondary">基线来源：</Text><Tag color="blue">金蝶取数</Tag></div>
+              ) : (
+                <>
+                  <div><Text type="secondary">任务单基线：</Text><Tag color="success">已识别</Tag></div>
+                  <div><Text type="secondary">厂商代码基线：</Text><Tag color="success">已识别</Tag></div>
+                  <div><Text type="secondary">交叉校验：</Text><Tag color="success">通过</Tag></div>
+                </>
+              )}
             </Space>
           </Card>
         </Col>

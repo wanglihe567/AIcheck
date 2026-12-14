@@ -1,0 +1,279 @@
+/* 「无权限访问」页面样式（移植自静态设计稿 version-1-light.html）
+ * 类名统一 np- 前缀，避免污染全局；关键帧同样加前缀防冲突。
+ * 已包含：矮屏可滚动修复、旧 WebView（企微 X5）兼容回退。
+ */
+
+.np-root {
+  --np-bg: #f6f7fb;
+  --np-bg-2: #eef0f7;
+  --np-ink: #171a22;
+  --np-muted: #7b8191;
+  --np-line: #e3e6ef;
+  --np-accent: #4f46e5;
+  --np-accent-2: #7c6cf0;
+  --np-card: rgba(255, 255, 255, 0.72);
+  --np-shadow: 0 24px 60px -24px rgba(40, 44, 90, 0.28);
+  --np-radius: 22px;
+
+  position: relative;
+  /* 旧内核不识别 svh，先给 vh 回退 */
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  /* 内容高于视口时允许纵向滚动，避免卡片被裁切；横向裁掉溢出的光斑 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 24px 0;
+  color: var(--np-ink);
+  background:
+    radial-gradient(1200px 600px at 12% 8%, rgba(124, 108, 240, 0.1), transparent 60%),
+    radial-gradient(900px 500px at 88% 92%, rgba(79, 70, 229, 0.08), transparent 60%),
+    linear-gradient(160deg, var(--np-bg), var(--np-bg-2));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 细网格背景 */
+.np-root::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(120, 128, 160, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(120, 128, 160, 0.055) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: radial-gradient(circle at 50% 45%, #000 0%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 0%, transparent 72%);
+  pointer-events: none;
+}
+
+.np-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(2px);
+  opacity: 0.55;
+  pointer-events: none;
+  animation: np-float 14s ease-in-out infinite;
+}
+.np-orb.a {
+  width: 320px;
+  height: 320px;
+  top: -80px;
+  left: -60px;
+  background: radial-gradient(circle at 30% 30%, rgba(124, 108, 240, 0.22), transparent 70%);
+}
+.np-orb.b {
+  width: 380px;
+  height: 380px;
+  bottom: -120px;
+  right: -80px;
+  background: radial-gradient(circle at 60% 40%, rgba(79, 70, 229, 0.18), transparent 70%);
+  animation-delay: -7s;
+}
+@keyframes np-float {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(18px, -22px);
+  }
+}
+
+.np-stage {
+  position: relative;
+  z-index: 1;
+  width: min(92vw, 440px);
+  padding: 44px 40px 38px;
+  text-align: center;
+  background: var(--np-card);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: var(--np-radius);
+  box-shadow: var(--np-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  opacity: 0;
+  transform: translateY(16px) scale(0.98);
+  animation: np-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  /* 卡片超高时（矮屏/横屏）从顶部开始，不被 grid 居中裁切 */
+  margin: auto;
+}
+/* 旧内核（如企业微信 X5）不支持 backdrop-filter 时，用实心白底避免透出网格线 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .np-stage {
+    background: #ffffff;
+  }
+}
+@keyframes np-rise {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.np-ghost {
+  position: absolute;
+  top: -34px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(120px, 30vw, 190px);
+  font-weight: 800;
+  letter-spacing: -8px;
+  line-height: 1;
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(120, 128, 170, 0.16);
+  pointer-events: none;
+  user-select: none;
+  z-index: -1;
+}
+/* 不支持 -webkit-text-stroke 时，color:transparent 会让数字完全消失，回退为极浅实心色 */
+@supports not (-webkit-text-stroke: 1px black) {
+  .np-ghost {
+    color: rgba(120, 128, 170, 0.12);
+  }
+}
+
+.np-badge {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #ffffff, #eef0f9);
+  border: 1px solid #e6e8f2;
+  box-shadow: 0 10px 24px -10px rgba(79, 70, 229, 0.45), inset 0 1px 0 #fff;
+  color: var(--np-accent);
+  animation: np-bob 5s ease-in-out infinite;
+}
+.np-badge svg {
+  width: 34px;
+  height: 34px;
+}
+@keyframes np-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.np-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--np-accent-2);
+  margin-bottom: 12px;
+}
+
+.np-title {
+  font-size: clamp(24px, 6vw, 30px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 12px;
+}
+
+.np-desc {
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--np-muted);
+  margin: 0 auto 28px;
+  max-width: 30em;
+}
+
+.np-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.np-btn {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 12px 22px;
+  border-radius: 11px;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+.np-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.np-btn-primary {
+  color: #fff;
+  background: linear-gradient(135deg, var(--np-accent), var(--np-accent-2));
+  box-shadow: 0 8px 20px -8px rgba(79, 70, 229, 0.7);
+}
+.np-btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -8px rgba(79, 70, 229, 0.8);
+}
+.np-btn:active {
+  transform: translateY(0) scale(0.98);
+}
+.np-btn:focus-visible {
+  outline: 2px solid var(--np-accent);
+  outline-offset: 3px;
+}
+
+.np-meta {
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--np-line);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #a3a8b5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.np-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #c3c7d2;
+}
+
+@media (max-width: 480px) {
+  .np-stage {
+    padding: 38px 22px 30px;
+    border-radius: 18px;
+  }
+  .np-badge {
+    width: 64px;
+    height: 64px;
+    border-radius: 17px;
+    margin-bottom: 20px;
+  }
+  .np-badge svg {
+    width: 30px;
+    height: 30px;
+  }
+  .np-ghost {
+    top: -26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-root *,
+  .np-root *::before,
+  .np-root *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .np-stage {
+    opacity: 1;
+    transform: none;
+  }
+}
