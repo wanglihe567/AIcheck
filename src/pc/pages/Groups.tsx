@@ -5,8 +5,8 @@ import {
   Table, Tag, Tooltip, Typography, Upload, message,
 } from 'antd'
 import {
-  ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, EditOutlined, ExclamationCircleOutlined, PlusOutlined,
-  ReloadOutlined, SaveOutlined, UploadOutlined,
+  ArrowLeftOutlined, ArrowRightOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleOutlined,
+  PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import {
   CARRIERS, createGroup, deleteGroup, errMsg, getAppearanceHints, getGroup, getMaterialFields,
@@ -52,6 +52,8 @@ export default function Groups() {
   const [saving, setSaving] = useState(false)
   const [metaModal, setMetaModal] = useState<{ mode: 'create' | 'edit'; id?: number } | null>(null)
   const [metaForm] = Form.useForm()
+  // 正在复制的核对组 id（按钮 loading 用）
+  const [copyingId, setCopyingId] = useState<number | null>(null)
 
   // 物料外观提示（AI 识别区分物料用）：可配置载体清单 + 当前描述 + 生成/编辑态
   const [hintCarriers, setHintCarriers] = useState<{ code: string; name: string }[]>([])
@@ -272,6 +274,47 @@ export default function Groups() {
     }
   }
 
+  /** 复制核对组：新组名称为「原名称 + 副本」，并同步复制比对关系配置（行内各物料字段映射） */
+  const doCopy = async (g: GroupItem) => {
+    setCopyingId(g.id)
+    try {
+      const src = await getGroup(g.id)
+      const created = await createGroup({ name: `${g.name}副本`, remark: g.remark })
+      // 行配置：cells 中各载体的 field_id 直接映射为新组的行 payload
+      const payload = (src.rows || [])
+        .map((r: any) => {
+          const o: Record<string, number> = {}
+          for (const c of CARRIERS) {
+            const fid = r.cells?.[c.code]?.field_id
+            if (fid) o[c.code] = fid
+          }
+          return o
+        })
+        .filter((o: Record<string, number>) => Object.keys(o).length > 0)
+      if (payload.length) await saveGroupRows(created.id, payload)
+      // 一并复制物料外观提示（文本描述直接写入新组）
+      let hintCount = 0
+      try {
+        const hintData = await getAppearanceHints(g.id)
+        const srcHints: Record<string, string> = hintData?.appearance_hints || {}
+        const copied = Object.fromEntries(Object.entries(srcHints).filter(([, v]) => !!String(v || '').trim()))
+        hintCount = Object.keys(copied).length
+        if (hintCount) await saveAppearanceHints(created.id, copied)
+      } catch {
+        // 外观提示复制失败不阻塞整组复制，提示用户到新组补配
+        message.warning('比对关系已复制，但物料外观提示复制失败，请到新组中补配')
+      }
+      message.success(
+        `已复制为「${created.name}」（${payload.length} 行比对关系${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
+      )
+      loadGroups(created.id)
+    } catch (e) {
+      message.error(errMsg(e))
+    } finally {
+      setCopyingId(null)
+    }
+  }
+
   /** 选择物料照片放入待生成：点「保存」时才真正调 AI 生成并写库，保证未保存前不更新核对组数据 */
   const pickHintFile = (carrier: { code: string; name: string }, file: File) => {
     if (!groupId) return
@@ -389,6 +432,12 @@ export default function Groups() {
                   {writable && (
                     <Space size={0} onClick={(e) => e.stopPropagation()}>
                       <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openMeta('edit', g)} />
+                      <Button
+                        size="small" type="text" icon={<CopyOutlined />}
+                        loading={copyingId === g.id}
+                        title="复制该核对组（含比对关系配置）"
+                        onClick={() => doCopy(g)}
+                      />
                       <Popconfirm title="删除该核对组？" onConfirm={() => doDelete(g)}>
                         <Button size="small" type="text" danger icon={<DeleteOutlined />} />
                       </Popconfirm>
