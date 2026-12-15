@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import {
   Alert, Button, Card, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space,
   Table, Tag, Tooltip, Typography, Upload, message,
@@ -39,6 +40,7 @@ const EMPTY_ROW: RowCells = {
 
 export default function Groups() {
   const { can } = useAuth()
+  const loc = useLocation()
   const writable = can('config:manage')
   const [groups, setGroups] = useState<GroupItem[]>([])
   const [fields, setFields] = useState<Record<string, MatField[]>>({})
@@ -227,11 +229,19 @@ export default function Groups() {
     }
   }
 
-  const openMeta = (mode: 'create' | 'edit', g?: GroupItem) => {
+  const openMeta = (mode: 'create' | 'edit', g?: GroupItem, prefillName?: string) => {
     setMetaModal({ mode, id: g?.id })
     metaForm.resetFields()
     if (mode === 'edit' && g) metaForm.setFieldsValue({ name: g.name, remark: g.remark })
+    if (mode === 'create' && prefillName) metaForm.setFieldsValue({ name: prefillName })
   }
+
+  // 从工作台「该品牌花色未建组」跳转（?new=建议组名）时预填建组弹窗
+  useEffect(() => {
+    const suggested = new URLSearchParams(loc.search).get('new')
+    if (suggested) openMeta('create', undefined, suggested)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const submitMeta = async () => {
     const v = await metaForm.validateFields()
     try {

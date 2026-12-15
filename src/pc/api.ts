@@ -114,6 +114,9 @@ export const listBatches = (params: any) =>
   api.get('/api/batches', { params }).then((r) => r.data)
 export const createBatch = (d: { group_id: number; target_lot: string; target_gtin?: string }) =>
   api.post('/api/batches', d).then((r) => r.data)
+/** 主入口：按任务单号一键创建批次（自动匹配核对组 + 金蝶取基线）；幂等：同单号存在未关闭批次时直接返回该批次 */
+export const createBatchAuto = (orderNo: string) =>
+  api.post('/api/batches/auto', { order_no: orderNo }).then((r) => r.data)
 export const getBatch = (id: number) => api.get(`/api/batches/${id}`).then((r) => r.data)
 export const chatUpload = (id: number, files: File[]) => {
   const fd = new FormData()
