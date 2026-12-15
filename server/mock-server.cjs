@@ -276,6 +276,7 @@ const now = () => new Date().toISOString()
 const serializeBatch = (b) => ({
   id: b.id,
   code: b.code,
+  order_no: b.order_no || '',
   status: b.status,
   conclusion: b.conclusion,
   last_round: b.last_round,
@@ -339,10 +340,12 @@ const buildRows = (b, passed) => {
 }
 
 app.post('/api/batches', (req, res) => {
-  const { group_id, target_lot, target_gtin } = req.body || {}
+  const { group_id, target_gtin } = req.body || {}
   const group = groupList.find((g) => g.id === Number(group_id))
   if (!group) return res.status(404).json({ detail: '核对组不存在' })
-  if (!target_lot) return res.status(400).json({ detail: '生产批号不能为空' })
+  // target_lot 可空（group_ambiguous 兜底场景）：为空时取该组基线首个批号
+  const target_lot =
+    String(req.body?.target_lot || '').trim() || (targetOptions[group.id]?.lots || [])[0] || ''
 
   const id = batchSeq++
   const batch = {
@@ -373,6 +376,91 @@ app.post('/api/batches', (req, res) => {
   )
   batches.set(id, batch)
   console.log(`[Mock] 创建批次 ${batch.code}（核对组 ${group_id}，批号 ${target_lot}）`)
+  res.json(serializeBatch(batch))
+})
+
+// 主入口：按任务单号一键创建批次（自动匹配核对组 + 金蝶取基线）。
+// 幂等：同任务单号存在未关闭批次时直接返回该批次（重复扫码 = 恢复现场）。
+// 联调可用特殊单号模拟异常：F-NOTFOUND / F-AMBIGUOUS / F-NOTREADY / F-KINGDEE
+app.post('/api/batches/auto', async (req, res) => {
+  const orderNo = String(req.body?.order_no || '').trim()
+  if (!orderNo) return res.status(400).json({ detail: '任务单号不能为空' })
+
+  if (orderNo === 'F-NOTFOUND') {
+    return res.status(409).json({
+      detail: {
+        code: 'group_not_found',
+        message: '该品牌花色未建组',
+        brand: '海昌',
+        series: '追光日抛',
+        suggested_group_name: '海昌追光日抛核对组'
+      }
+    })
+  }
+  if (orderNo === 'F-AMBIGUOUS') {
+    return res.status(409).json({
+      detail: {
+        code: 'group_ambiguous',
+        message: '匹配到多个数据核对组，请选择一个',
+        candidates: groupList.slice(0, 2).map((g) => ({ id: g.id, name: g.name }))
+      }
+    })
+  }
+  if (orderNo === 'F-NOTREADY') {
+    return res.status(409).json({
+      detail: { code: 'group_not_ready', message: '组已建但未配置比对行', group_id: 3 }
+    })
+  }
+  if (orderNo === 'F-KINGDEE') {
+    return res.status(502).json({ detail: '金蝶查询失败：连接超时，请重试' })
+  }
+
+  await sleep(800)
+
+  // 幂等：同任务单号存在未关闭批次时直接返回（恢复现场）
+  for (const b of batches.values()) {
+    if (b.order_no === orderNo && b.status !== 'closed') {
+      console.log(`[Mock] 任务单 ${orderNo} 命中未关闭批次 ${b.code}，恢复现场`)
+      return res.json(serializeBatch(b))
+    }
+  }
+
+  // 模拟自动匹配核对组（默认第 1 组）并从金蝶取基线
+  const group = groupList[0]
+  const options = targetOptions[group.id] || { lots: [], gtins: [] }
+  const targetLot = options.lots[0] || ''
+  const targetGtin = options.gtins[0] || ''
+
+  const id = batchSeq++
+  const batch = {
+    id,
+    code: 'B' + String(id).padStart(4, '0'),
+    order_no: orderNo,
+    status: 'ready',
+    conclusion: null,
+    last_round: 0,
+    fail_reason: '',
+    group_id: group.id,
+    group_name: group.name,
+    target_lot: targetLot,
+    target_gtin: targetGtin,
+    messages: [],
+    created_at: now()
+  }
+  pushMsg(
+    batch,
+    'system',
+    'text',
+    `按任务单 ${orderNo} 自动创建批次 ${batch.code}（核对组：${group.name}），核验指针：生产批号 ${targetLot}${targetGtin ? ` / GTIN ${targetGtin}` : ''}`
+  )
+  pushMsg(
+    batch,
+    'assistant',
+    'text',
+    `批次已创建。请上传【封口贴 + 铝箔 + 包装盒】同框照片，我将按「${group.name}」逐行核验。`
+  )
+  batches.set(id, batch)
+  console.log(`[Mock] 任务单 ${orderNo} 自动创建批次 ${batch.code}`)
   res.json(serializeBatch(batch))
 })
 

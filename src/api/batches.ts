@@ -14,6 +14,8 @@ export interface ChatMessage {
 export interface Batch {
   id: number
   code: string
+  /** 生产任务单号（POST /batches/auto 创建的批次携带） */
+  order_no?: string
   group_id: number
   group_name: string
   /** ready 待核验 / passed 通过(解锁) / locked 异常锁定 / rechecking 整改复检中 / closed 已关闭 */
@@ -59,6 +61,30 @@ export async function createBatch(payload: {
   target_gtin?: string
 }): Promise<Batch> {
   const res: any = await request.post('/batches', payload)
+  return res
+}
+
+/** POST /batches/auto 失败时 detail 对象结构（detail 也可能是纯字符串） */
+export interface AutoBatchErrorDetail {
+  code?: 'group_not_found' | 'group_ambiguous' | 'group_not_ready'
+  message?: string
+  /** group_not_found */
+  brand?: string
+  series?: string
+  suggested_group_name?: string
+  /** group_ambiguous */
+  candidates?: { id: number; name: string }[]
+  /** group_not_ready */
+  group_id?: number
+}
+
+/**
+ * 主入口：按任务单号一键创建批次（自动匹配核对组 + 金蝶取基线）。
+ * 幂等：同任务单号存在未关闭批次时直接返回该批次（重复扫码 = 恢复现场）。
+ * 成功返回体与 GET /batches/{id} 详情完全一致（含 messages/baseline/rows）。
+ */
+export async function createBatchAuto(orderNo: string): Promise<Batch> {
+  const res: any = await request.post('/batches/auto', { order_no: orderNo })
   return res
 }
 

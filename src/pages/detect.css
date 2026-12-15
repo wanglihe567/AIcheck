@@ -16,7 +16,7 @@
 }
 
 .detect-page__title {
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 600;
   color: #1f2329;
   letter-spacing: 0.5px;
@@ -24,12 +24,30 @@
 
 .detect-page__subtitle {
   margin-top: 8px;
-  font-size: 13px;
+  font-size: 17px;
   color: #8f959e;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* ---------- 红色提醒文案（页面副标题 / 扫一扫描述） ---------- */
+
+.detect-page__subtitle--warn {
+  color: #f53f3f;
+  /* 字号放大后两行可能截断，放宽到三行 */
+  -webkit-line-clamp: 3;
+}
+
+.upload-card__desc--warn {
+  color: #f53f3f;
+}
+
+/* 提醒标识符：警示图标，与文字基线对齐 */
+.warn-tip-icon {
+  margin-right: 4px;
+  vertical-align: -3px;
 }
 
 .detect-page__loading {
@@ -53,6 +71,11 @@
 
 .detect-page__body::-webkit-scrollbar {
   display: none;
+}
+
+/* 第一步内容较少：卡片在可视区内垂直居中；内容溢出时 auto 外边距自动归零，不会裁剪滚动内容 */
+.detect-page__body > .upload-card {
+  margin: 120px 0;
 }
 
 .detect-page__footer {
@@ -84,13 +107,13 @@
 
 .upload-card__index {
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: 30px;
+  height: 30px;
   margin-top: 1px;
   border-radius: 50%;
   background: #1677ff;
   color: #fff;
-  font-size: 13px;
+  font-size: 19px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -103,17 +126,18 @@
 }
 
 .upload-card__title {
-  font-size: 16px;
+  font-size: 23px;
   font-weight: 600;
   color: #1f2329;
-  line-height: 22px;
+  line-height: 30px;
 }
 
 .upload-card__desc {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: 6px;
+  margin-left: -37px;
+  font-size: 16px;
   color: #8f959e;
-  line-height: 18px;
+  line-height: 26px;
 }
 
 .upload-card__tag {
@@ -272,6 +296,11 @@
   margin-top: 10px;
 }
 
+/* 底部主按钮字号与扫一扫模块保持一致 */
+.detect-page__footer .adm-button {
+  font-size: 21px;
+}
+
 /* ---------- 第二步：创建数据核对批次 ---------- */
 
 .batch-card__fields {
@@ -387,9 +416,9 @@
 }
 
 .scan-mode__label {
-  margin-bottom: 6px;
-  font-size: 12px;
-  line-height: 17px;
+  margin-bottom: 8px;
+  font-size: 18px;
+  line-height: 24px;
   color: #8f959e;
 }
 
@@ -402,9 +431,9 @@
 .scan-mode__row .adm-input {
   flex: 1;
   min-width: 0;
-  --font-size: 15px;
-  height: 44px;
-  padding: 0 12px;
+  --font-size: 20px;
+  height: 54px;
+  padding: 0 14px;
   border: 1px solid #e5e6eb;
   border-radius: 8px;
   background: #fff;
@@ -412,12 +441,12 @@
 
 .scan-mode__clear {
   flex: 0 0 auto;
-  height: 44px;
-  padding: 0 16px;
+  height: 54px;
+  padding: 0 18px;
   border-radius: 8px;
   background: #f2f3f5;
   color: #4e5969;
-  font-size: 14px;
+  font-size: 19px;
   font-family: inherit;
   cursor: pointer;
 }
@@ -433,6 +462,12 @@
   gap: 10px;
 }
 
+/* 扫一扫按钮字号略放大，与整体视觉匹配 */
+.scan-mode__actions .adm-button {
+  font-size: 21px;
+  height: 54px;
+}
+
 .scan-mode__hint {
   padding: 10px 12px;
   border-radius: 8px;
@@ -443,6 +478,38 @@
 .scan-mode__hint--ok {
   background: #e8f7f0;
   color: #00a870;
+}
+
+/* ---------- /batches/auto 异常弹窗 ---------- */
+
+.auto-error-dialog p {
+  margin: 0 0 6px;
+  font-size: 17px;
+  line-height: 24px;
+  color: #4e5969;
+  word-break: break-all;
+}
+
+.auto-error-dialog p:last-child {
+  margin-bottom: 0;
+}
+
+.ambiguous-dialog__tip {
+  margin: 0 0 10px;
+  font-size: 17px;
+  line-height: 24px;
+  color: #4e5969;
+}
+
+.ambiguous-dialog__item {
+  margin-bottom: 8px;
+}
+
+.ambiguous-dialog__sub {
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 22px;
+  color: #8f959e;
 }
 
 .baseline-pair {
@@ -494,7 +561,7 @@
   }
 
   .detect-page__title {
-    font-size: 19px;
+    font-size: 23px;
   }
 }
 
