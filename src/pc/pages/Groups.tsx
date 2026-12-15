@@ -58,11 +58,11 @@ export default function Groups() {
   // 物料外观提示（AI 识别区分物料用）：可配置载体清单 + 当前描述 + 生成/编辑态
   const [hintCarriers, setHintCarriers] = useState<{ code: string; name: string }[]>([])
   const [hints, setHints] = useState<Record<string, string>>({})
-  // 外观提示草稿：编辑/清除只改本地，点「保存」才随比对关系一起写库，
+  // 外观提示草稿：上传照片生成 / 编辑 / 清除只改本地，点「保存」才随比对关系一起写库，
   // 保证未保存完成前服务端核对组数据不被更新；null 表示无改动
   const [hintDraft, setHintDraft] = useState<Record<string, string> | null>(null)
-  // 待生成照片：选片只存本地，点「保存」时才真正调 AI 生成并写库，避免上传照片提前更新核对组数据
-  const [pendingFiles, setPendingFiles] = useState<Record<string, File>>({})
+  // 各载体 AI 生成中状态：上传照片后立即调生成接口，返回的描述回填到页面
+  const [generatingHints, setGeneratingHints] = useState<Record<string, boolean>>({})
   const [editHint, setEditHint] = useState<{ code: string; name: string; value: string } | null>(null)
   const [editHintSaving, setEditHintSaving] = useState(false)
   // 切换核对组时丢弃过期响应，避免 A 组结果刷进 B 组
@@ -111,9 +111,9 @@ export default function Groups() {
       setRows(mapped.length ? mapped : [{ ...EMPTY_ROW }])
       setHintCarriers(hintData?.carriers || [])
       setHints(hintData?.appearance_hints || {})
-      // 重新加载后丢弃未保存草稿与待生成照片，展示服务端最新数据
+      // 重新加载后丢弃未保存草稿，展示服务端最新数据
       setHintDraft(null)
-      setPendingFiles({})
+      setGeneratingHints({})
     } catch (e) {
       message.error(errMsg(e))
     } finally {
@@ -154,14 +154,14 @@ export default function Groups() {
 
   // 界面展示用外观提示：服务端数据 + 本地草稿（未保存的改动）
   const hintView = useMemo(() => ({ ...hints, ...(hintDraft || {}) }), [hints, hintDraft])
-  // 是否已配置：有描述文本，或有待生成照片
-  const hintConfigured = (code: string) => !!(hintView[code] || '').trim() || !!pendingFiles[code]
+  // 是否已配置：有非空描述文本即视为已配置（上传照片后已立即生成并回填）
+  const hintConfigured = (code: string) => !!(hintView[code] || '').trim()
 
   // 物料外观提示为必填项：任一载体未配置时，禁止保存核对组（与保存按钮联动）
   const missingHints = useMemo(
     () => hintCarriers.filter((c) => !hintConfigured(c.code)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hintCarriers, hintView, pendingFiles],
+    [hintCarriers, hintView],
   )
 
   const setCell = (idx: number, carrier: string, val: number | null) => {
@@ -211,17 +211,15 @@ export default function Groups() {
     if (!payload) return
     setSaving(true)
     try {
-      // 外观提示在此刻才写库：待生成照片先调 AI 生成，再写文本草稿，最后写比对关系；
+      // 外观提示在此刻才写库：把三个载体的描述文本一次性 JSON 提交（PUT /appearance-hints）；
       // 未点「保存」前服务端核对组数据保持不变
-      for (const c of hintCarriers) {
-        const f = pendingFiles[c.code]
-        if (f) await uploadAppearanceHint(groupId, c.code, f)
-      }
-      if (hintDraft) await saveAppearanceHints(groupId, hintDraft)
+      const hintsPayload: Record<string, string> = {}
+      for (const c of hintCarriers) hintsPayload[c.code] = (hintView[c.code] || '').trim()
+      await saveAppearanceHints(groupId, hintsPayload)
       await saveGroupRows(groupId, payload)
       message.success(`核对组已保存（${payload.length} 行比对关系 + 物料外观提示）`)
       setHintDraft(null)
-      setPendingFiles({})
+      setGeneratingHints({})
       setStep('rows')
       loadGroups(groupId)
     } catch (e) {
@@ -315,18 +313,31 @@ export default function Groups() {
     }
   }
 
-  /** 选择物料照片放入待生成：点「保存」时才真正调 AI 生成并写库，保证未保存前不更新核对组数据 */
-  const pickHintFile = (carrier: { code: string; name: string }, file: File) => {
+  /** 选择物料照片：立即调 AI 生成接口，把返回的外观描述回填到页面（仅本地草稿，点「保存」才写库） */
+  const pickHintFile = async (carrier: { code: string; name: string }, file: File) => {
     if (!groupId) return
-    setPendingFiles((prev) => ({ ...prev, [carrier.code]: file }))
-    // 照片将重新生成描述，清掉该载体的草稿文本避免冲突
-    setHintDraft((prev) => {
-      if (!prev || !(carrier.code in prev)) return prev
-      const next = { ...prev }
-      delete next[carrier.code]
-      return next
-    })
-    message.success(`已选择「${carrier.name}」照片，点击「保存」时将生成外观描述并一并写入`)
+    setGeneratingHints((prev) => ({ ...prev, [carrier.code]: true }))
+    try {
+      const res: any = await uploadAppearanceHint(groupId, carrier.code, file)
+      // 生成接口只返回描述文本（不入库）：兼容纯字符串或多种返回字段名
+      const text = typeof res === 'string'
+        ? res.trim()
+        : String(
+            res?.appearance_hint ?? res?.hint ?? res?.description ?? res?.text ??
+            res?.appearance_hints?.[carrier.code] ?? res?.data ?? '',
+          ).trim()
+      if (!text) {
+        message.error(`「${carrier.name}」外观描述生成失败，请重试或手动编辑`)
+        return
+      }
+      // 回填到本地草稿：页面立即展示，点「保存」时才随比对关系一起写库
+      setHintDraft((prev) => ({ ...(prev ?? hints), [carrier.code]: text }))
+      message.success(`已生成「${carrier.name}」外观描述，点击「保存」后写入核对组`)
+    } catch (e) {
+      message.error(errMsg(e))
+    } finally {
+      setGeneratingHints((prev) => ({ ...prev, [carrier.code]: false }))
+    }
   }
 
   /** 编辑 / 清空（空串 = 未配置）：只改本地草稿，保存时才写库 */
@@ -340,15 +351,9 @@ export default function Groups() {
     setEditHintSaving(false)
   }
 
-  /** 清除某载体外观配置（置为未配置）：只改本地草稿 / 待生成照片，保存时才写库 */
+  /** 清除某载体外观配置（置为未配置）：只改本地草稿，保存时才写库 */
   const doClearHint = (carrier: { code: string; name: string }) => {
     if (!groupId) return
-    setPendingFiles((prev) => {
-      if (!(carrier.code in prev)) return prev
-      const next = { ...prev }
-      delete next[carrier.code]
-      return next
-    })
     setHintDraft((prev) => ({ ...(prev ?? hints), [carrier.code]: '' }))
     message.success(`已清除「${carrier.name}」的外观描述，需重新配置并点击「保存」`)
   }
@@ -496,7 +501,7 @@ export default function Groups() {
           title={<span><span style={{ color: '#ff4d4f', marginRight: 4 }}>*</span>{current ? `物料外观提示 - ${current.name}` : '物料外观提示'}</span>}
           extra={
             <Space>
-              {(hintDraft || Object.keys(pendingFiles).length > 0) && (
+              {(hintDraft || Object.values(generatingHints).some(Boolean)) && (
                 <Tag color="orange" style={{ marginInlineEnd: 0 }}>有未保存改动</Tag>
               )}
               <Button icon={<ArrowLeftOutlined />} onClick={() => setStep('rows')}>上一步</Button>
@@ -513,7 +518,7 @@ export default function Groups() {
                     icon={<SaveOutlined />}
                     loading={saving}
                     onClick={doSave}
-                    disabled={!groupId || missingHints.length > 0}
+                    disabled={!groupId || missingHints.length > 0 || Object.values(generatingHints).some(Boolean)}
                   >
                     保存
                   </Button>
@@ -525,7 +530,7 @@ export default function Groups() {
           <Alert
             type="info" showIcon style={{ marginBottom: 12 }}
             message="物料外观提示为必填项"
-            description="用于 AI 识别时区分物料；照片在点击「保存」时才进行 AI 生成，并与文本描述、比对关系一起写库；未保存完成前不会更新服务端核对组数据。"
+            description="用于 AI 识别时区分物料；上传照片后立即进行 AI 生成并把描述回填到页面（可再手动编辑），三个载体均为必填；点击「保存」时才与文本描述、比对关系一起写库，未保存完成前不会更新服务端核对组数据。"
           />
           {!groupId ? (
             <Empty description="请先选择数据核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -542,8 +547,8 @@ export default function Groups() {
                 {
                   title: '当前描述',
                   render: (_: any, c: { code: string }) =>
-                    pendingFiles[c.code] ? (
-                      <Tag color="orange">已选照片，待生成（保存时一并生成写入）</Tag>
+                    generatingHints[c.code] ? (
+                      <Tag color="processing">AI 生成中，请稍候…</Tag>
                     ) : hintView[c.code] ? (
                       <Typography.Paragraph style={{ margin: 0 }} ellipsis={{ rows: 2, expandable: true, symbol: '展开' }}>
                         {hintView[c.code]}
@@ -575,11 +580,11 @@ export default function Groups() {
                                 return false
                               }}
                             >
-                              <Button size="small" icon={<UploadOutlined />}>
-                                {pendingFiles[c.code] ? '重选照片' : hintView[c.code] ? '重新生成' : '上传照片生成'}
+                              <Button size="small" icon={<UploadOutlined />} loading={generatingHints[c.code]}>
+                                {hintView[c.code] ? '重新生成' : '上传照片生成'}
                               </Button>
                             </Upload>
-                            {hintView[c.code] && !pendingFiles[c.code] && (
+                            {hintView[c.code] && !generatingHints[c.code] && (
                               <Button
                                 size="small"
                                 icon={<EditOutlined />}
@@ -588,7 +593,7 @@ export default function Groups() {
                                 编辑
                               </Button>
                             )}
-                            {(hintView[c.code] || pendingFiles[c.code]) && (
+                            {hintView[c.code] && (
                               <Popconfirm title={`清除「${c.name}」的外观配置？清除后需重新配置才能保存`} onConfirm={() => doClearHint(c)}>
                                 <Button size="small" danger icon={<DeleteOutlined />}>清除</Button>
                               </Popconfirm>
