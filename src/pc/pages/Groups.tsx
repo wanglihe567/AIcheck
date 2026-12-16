@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
-  Alert, Button, Card, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space,
+  Alert, Button, Card, Checkbox, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space,
   Table, Tag, Tooltip, Typography, Upload, message,
 } from 'antd'
 import {
@@ -54,6 +54,8 @@ export default function Groups() {
   const [metaForm] = Form.useForm()
   // 正在复制的核对组 id（按钮 loading 用）
   const [copyingId, setCopyingId] = useState<number | null>(null)
+  // 从工作台「该品牌花色未建组 → 去建组」进入时，新建组自动复制默认核对组的配置（比对关系 + 外观提示）
+  const [copyDefault, setCopyDefault] = useState(false)
 
   // 物料外观提示（AI 识别区分物料用）：可配置载体清单 + 当前描述 + 生成/编辑态
   const [hintCarriers, setHintCarriers] = useState<{ code: string; name: string }[]>([])
@@ -229,25 +231,72 @@ export default function Groups() {
     }
   }
 
-  const openMeta = (mode: 'create' | 'edit', g?: GroupItem, prefillName?: string) => {
+  // 默认模板组：优先取名称含「默认」的核对组，否则取列表第一个
+  const defaultTemplate = useMemo(
+    () => groups.find((g) => g.name.includes('默认')) ?? groups[0],
+    [groups],
+  )
+
+  const openMeta = (mode: 'create' | 'edit', g?: GroupItem, prefillName?: string, withDefaultCopy = false) => {
     setMetaModal({ mode, id: g?.id })
+    setCopyDefault(mode === 'create' && withDefaultCopy)
     metaForm.resetFields()
     if (mode === 'edit' && g) metaForm.setFieldsValue({ name: g.name, remark: g.remark })
     if (mode === 'create' && prefillName) metaForm.setFieldsValue({ name: prefillName })
   }
 
-  // 从工作台「该品牌花色未建组」跳转（?new=建议组名）时预填建组弹窗
+  // 从工作台「该品牌花色未建组 → 去建组」跳转（?new=建议组名）时预填建组弹窗，
+  // 并默认勾选「复制默认核对组配置」，新建内容保持一致
   useEffect(() => {
     const suggested = new URLSearchParams(loc.search).get('new')
-    if (suggested) openMeta('create', undefined, suggested)
+    if (suggested) openMeta('create', undefined, suggested, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /** 把源核对组的比对关系 + 外观提示复制到新组；返回 { rowCount, hintCount }，外观提示复制失败仅告警 */
+  const copyConfigTo = async (srcId: number, newGroupId: number) => {
+    const src = await getGroup(srcId)
+    // 行配置：cells 中各载体的 field_id 直接映射为新组的行 payload
+    const payload = (src.rows || [])
+      .map((r: any) => {
+        const o: Record<string, number> = {}
+        for (const c of CARRIERS) {
+          const fid = r.cells?.[c.code]?.field_id
+          if (fid) o[c.code] = fid
+        }
+        return o
+      })
+      .filter((o: Record<string, number>) => Object.keys(o).length > 0)
+    if (payload.length) await saveGroupRows(newGroupId, payload)
+    let hintCount = 0
+    try {
+      const hintData = await getAppearanceHints(srcId)
+      const srcHints: Record<string, string> = hintData?.appearance_hints || {}
+      const copied = Object.fromEntries(Object.entries(srcHints).filter(([, v]) => !!String(v || '').trim()))
+      hintCount = Object.keys(copied).length
+      if (hintCount) await saveAppearanceHints(newGroupId, copied)
+    } catch {
+      // 外观提示复制失败不阻塞整组复制，提示用户到新组补配
+      message.warning('比对关系已复制，但物料外观提示复制失败，请到新组中补配')
+    }
+    return { rowCount: payload.length, hintCount }
+  }
+
   const submitMeta = async () => {
     const v = await metaForm.validateFields()
     try {
       if (metaModal?.mode === 'create') {
-        const g = await createGroup(v)
-        message.success('核对组已创建')
+        const g = await createGroup({ name: v.name, remark: v.remark })
+        // 勾选复制默认配置：以默认核对组为模板，比对关系 + 外观提示保持一致
+        const template = copyDefault ? defaultTemplate : undefined
+        if (template && template.id !== g.id) {
+          const { rowCount, hintCount } = await copyConfigTo(template.id, g.id)
+          message.success(
+            `核对组已创建（已按「${template.name}」预置 ${rowCount} 行比对关系${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
+          )
+        } else {
+          message.success('核对组已创建')
+        }
         setMetaModal(null)
         loadGroups(g.id)
       } else if (metaModal?.id) {
@@ -276,34 +325,10 @@ export default function Groups() {
   const doCopy = async (g: GroupItem) => {
     setCopyingId(g.id)
     try {
-      const src = await getGroup(g.id)
       const created = await createGroup({ name: `${g.name}副本`, remark: g.remark })
-      // 行配置：cells 中各载体的 field_id 直接映射为新组的行 payload
-      const payload = (src.rows || [])
-        .map((r: any) => {
-          const o: Record<string, number> = {}
-          for (const c of CARRIERS) {
-            const fid = r.cells?.[c.code]?.field_id
-            if (fid) o[c.code] = fid
-          }
-          return o
-        })
-        .filter((o: Record<string, number>) => Object.keys(o).length > 0)
-      if (payload.length) await saveGroupRows(created.id, payload)
-      // 一并复制物料外观提示（文本描述直接写入新组）
-      let hintCount = 0
-      try {
-        const hintData = await getAppearanceHints(g.id)
-        const srcHints: Record<string, string> = hintData?.appearance_hints || {}
-        const copied = Object.fromEntries(Object.entries(srcHints).filter(([, v]) => !!String(v || '').trim()))
-        hintCount = Object.keys(copied).length
-        if (hintCount) await saveAppearanceHints(created.id, copied)
-      } catch {
-        // 外观提示复制失败不阻塞整组复制，提示用户到新组补配
-        message.warning('比对关系已复制，但物料外观提示复制失败，请到新组中补配')
-      }
+      const { rowCount, hintCount } = await copyConfigTo(g.id, created.id)
       message.success(
-        `已复制为「${created.name}」（${payload.length} 行比对关系${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
+        `已复制为「${created.name}」（${rowCount} 行比对关系${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
       )
       loadGroups(created.id)
     } catch (e) {
@@ -624,6 +649,14 @@ export default function Groups() {
           <Form.Item name="remark" label="备注">
             <Input.TextArea rows={2} placeholder="适用产品/系列说明（选填）" />
           </Form.Item>
+          {metaModal?.mode === 'create' && defaultTemplate && (
+            <Checkbox
+              checked={copyDefault}
+              onChange={(e) => setCopyDefault(e.target.checked)}
+            >
+              复制「{defaultTemplate.name}」的比对关系与外观提示（推荐：新建内容与默认核对组保持一致，创建后可再调整）
+            </Checkbox>
+          )}
         </Form>
       </Modal>
 
