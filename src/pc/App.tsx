@@ -10,6 +10,7 @@ import {
   ExperimentOutlined,
   KeyOutlined,
   LogoutOutlined,
+  SafetyCertificateOutlined,
   SettingOutlined,
   UnorderedListOutlined,
   UserOutlined,
@@ -22,6 +23,7 @@ import Records from './pages/Records'
 import Groups from './pages/Groups'
 import Chat from './pages/Chat'
 import FieldConfig from './pages/FieldConfig'
+import VerifyConfig from './pages/VerifyConfig'
 import AuditLogs from './pages/AuditLogs'
 import { changePassword, errMsg } from './api'
 
@@ -82,6 +84,7 @@ function Shell() {
     can('batch:view') && { key: '/records', icon: <UnorderedListOutlined />, label: '核验记录' },
     can('config:view') && { key: '/groups', icon: <ApartmentOutlined />, label: '数据核对组' },
     can('config:view') && { key: '/config', icon: <SettingOutlined />, label: '字段配置' },
+    can('config:view') && { key: '/verify-config', icon: <SafetyCertificateOutlined />, label: '校验配置' },
     can('audit:view') && { key: '/audit', icon: <AuditOutlined />, label: '审计日志' },
   ].filter(Boolean) as { key: string; icon: any; label: string }[]
 
@@ -163,6 +166,7 @@ function Shell() {
             <Route path="/groups" element={<Groups />} />
             <Route path="/chat/:batchId" element={<Chat />} />
             <Route path="/config" element={<FieldConfig />} />
+            <Route path="/verify-config" element={<VerifyConfig />} />
             <Route path="/audit" element={<AuditLogs />} />
             <Route path="*" element={<Navigate to="/" />} />
           </Routes>

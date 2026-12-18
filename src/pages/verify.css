@@ -421,3 +421,27 @@
   padding: 8px 10px;
   font-size: 13px;
 }
+
+/* 原因/理由单选选项（录入整改、人工放行共用） */
+
+.reason-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.reason-options__item {
+  --icon-size: 18px;
+  --font-size: 13px;
+  align-items: flex-start;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.rework-form__empty {
+  padding: 8px 0;
+  font-size: 12px;
+  color: #8f959e;
+}

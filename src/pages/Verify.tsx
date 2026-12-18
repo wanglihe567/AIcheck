@@ -5,14 +5,19 @@ import {
   SafeArea, SpinLoading, Tag, TextArea, Toast
 } from 'antd-mobile'
 import type { Action } from 'antd-mobile/es/components/action-sheet'
-import { chatText, chatUpload, closeBatch, getBatch, manualRelease, rework } from '@/api/batches'
-import type { Batch, ChatMessage } from '@/api/batches'
+import { chatText, chatUpload, closeBatch, getBatch, getReleaseReasons, getReworkReasons, manualRelease, rework } from '@/api/batches'
+import type { Batch, ChatMessage, ReasonOption } from '@/api/batches'
 import { validateFile } from '@/utils/image'
 import { isCanceled, pickFile, warmupWeworkSDK } from '@/utils/wework'
 import type { PickSource } from '@/utils/wework'
-import { RELEASE_REASONS, releaseReasonOf } from '@/utils/releaseReasons'
 import { statusMeta } from '@/utils/batchStatus'
 import './verify.css'
+
+/** 是否需手动填写说明：优先用接口的 requires_note，缺失时按文案兜底（含「其他」或「说明」） */
+function needManualNote(opt?: ReasonOption): boolean {
+  if (!opt) return false
+  return opt.requires_note ?? /其他|说明/.test(opt.label)
+}
 
 const CONCLUSION_META: Record<string, { color: 'success' | 'warning' | 'danger'; text: string }> = {
   pass: { color: 'success', text: '一致通过' },
@@ -37,11 +42,15 @@ export default function Verify() {
   const [sheetVisible, setSheetVisible] = useState(false)
   const [reworkOpen, setReworkOpen] = useState(false)
   const [lockExpanded, setLockExpanded] = useState(false)
+  // 异常原因单选：选项来自后端校验配置（仅 is_active=true）；选「其他」时需手动填写 reason
+  const [reasonOptions, setReasonOptions] = useState<ReasonOption[]>([])
+  const [reasonCode, setReasonCode] = useState('')
   const [reason, setReason] = useState('')
   const [action, setAction] = useState('')
   const [reworkSaving, setReworkSaving] = useState(false)
-  // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）
+  // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）；选项来自后端校验配置
   const [releaseOpen, setReleaseOpen] = useState(false)
+  const [releaseOptions, setReleaseOptions] = useState<ReasonOption[]>([])
   const [releaseCode, setReleaseCode] = useState('')
   const [releaseNote, setReleaseNote] = useState('')
   const [releaseSaving, setReleaseSaving] = useState(false)
@@ -107,16 +116,42 @@ export default function Verify() {
     }
   }
 
+  const chosenReason = reasonOptions.find((r) => r.code === reasonCode)
+
+  /** 打开录入整改弹窗：拉取启用中的异常原因选项 */
+  const openRework = async () => {
+    setReasonCode('')
+    setReason('')
+    setReworkOpen(true)
+    try {
+      const items = await getReleaseReasons()
+      setReasonOptions(
+        items
+          .filter((it) => it.is_active)
+          .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      )
+    } catch (e: any) {
+      Toast.show({ icon: 'fail', content: e?.response?.data?.detail || '异常原因加载失败' })
+    }
+  }
+
   const submitRework = async () => {
     if (!batch) return
-    if (!reason.trim() || !action.trim()) {
-      Toast.show({ icon: 'fail', content: '请填写异常原因与整改措施' })
+    if (!chosenReason) {
+      Toast.show({ icon: 'fail', content: '请选择异常原因' })
+      return
+    }
+    // 接口仍收文本：「其他」用手动填写内容，其余用选中项文案
+    const reasonText = needManualNote(chosenReason) ? reason.trim() : chosenReason.label
+    if (!reasonText || !action.trim()) {
+      Toast.show({ icon: 'fail', content: needManualNote(chosenReason) ? '请填写具体异常原因与整改措施' : '请填写异常原因与整改措施' })
       return
     }
     setReworkSaving(true)
     try {
-      setBatch(await rework(batch.id, reason.trim(), action.trim()))
+      setBatch(await rework(batch.id, reasonText, action.trim()))
       setReworkOpen(false)
+      setReasonCode('')
       setReason('')
       setAction('')
       Toast.show({ icon: 'success', content: '整改措施已记录，请上传照片复检' })
@@ -139,16 +174,33 @@ export default function Verify() {
     }
   }
 
+  /** 打开人工放行弹窗：拉取启用中的放行理由选项 */
+  const openRelease = async () => {
+    setReleaseCode('')
+    setReleaseNote('')
+    setReleaseOpen(true)
+    try {
+      const items = await getReworkReasons()
+      setReleaseOptions(
+        items
+          .filter((it) => it.is_active)
+          .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+      )
+    } catch (e: any) {
+      Toast.show({ icon: 'fail', content: e?.response?.data?.detail || '放行理由加载失败' })
+    }
+  }
+
   /** 人工核验放行：locked/rechecking 时人工确认实物无问题，直接通过本批次（无需重传） */
   const submitRelease = async () => {
     if (!batch) return
-    const chosen = releaseReasonOf(releaseCode)
+    const chosen = releaseOptions.find((r) => r.code === releaseCode)
     if (!chosen) {
       Toast.show({ icon: 'fail', content: '请选择放行理由' })
       return
     }
     const note = releaseNote.trim()
-    if (chosen.requires_note && !note) {
+    if (needManualNote(chosen) && !note) {
       Toast.show({ icon: 'fail', content: '选择「其他」时请填写说明' })
       return
     }
@@ -158,7 +210,7 @@ export default function Verify() {
     if (!ok) return
     setReleaseSaving(true)
     try {
-      const d = await manualRelease(batch.id, chosen.code, chosen.requires_note ? note : undefined)
+      const d = await manualRelease(batch.id, chosen.id, needManualNote(chosen) ? note : undefined)
       setBatch(d)
       setReleaseOpen(false)
       setReleaseCode('')
@@ -207,20 +259,12 @@ export default function Verify() {
             {(status === 'locked' || status === 'rechecking' || status === 'passed') && (
               <div className="chat-head__actions">
                 {(status === 'locked' || status === 'rechecking') && (
-                  <Button
-                    color="warning"
-                    size="small"
-                    onClick={() => {
-                      setReleaseCode('')
-                      setReleaseNote('')
-                      setReleaseOpen(true)
-                    }}
-                  >
+                  <Button color="warning" size="small" onClick={openRelease}>
                     人工放行
                   </Button>
                 )}
                 {status === 'locked' && (
-                  <Button color="danger" size="small" onClick={() => setReworkOpen(true)}>录入整改</Button>
+                  <Button color="danger" size="small" onClick={openRework}>录入整改</Button>
                 )}
                 {status === 'passed' && (
                   <Button color="primary" size="small" onClick={doClose}>关闭归档</Button>
@@ -321,13 +365,29 @@ export default function Verify() {
         title="录入异常整改措施"
         content={
           <div className="rework-form">
-            <div className="rework-form__label">异常原因</div>
-            <TextArea
-              rows={3}
-              value={reason}
-              onChange={setReason}
-              placeholder="例如：包装盒有效期印刷错误，现场物料为 2025-11-12，任务单为 2026-11-12"
-            />
+            <div className="rework-form__label">异常原因（单选）</div>
+            {reasonOptions.length === 0 ? (
+              <div className="rework-form__empty">暂无可选异常原因，请先在校验配置中添加</div>
+            ) : (
+              <Radio.Group value={reasonCode} onChange={(v) => setReasonCode(String(v))}>
+                <div className="reason-options">
+                  {reasonOptions.map((r) => (
+                    <Radio key={r.code} value={r.code} className="reason-options__item">
+                      {r.label}
+                    </Radio>
+                  ))}
+                </div>
+              </Radio.Group>
+            )}
+            {needManualNote(chosenReason) && (
+              <TextArea
+                rows={2}
+                maxLength={200}
+                value={reason}
+                onChange={setReason}
+                placeholder="请填写具体异常原因（必填）"
+              />
+            )}
             <div className="rework-form__label">整改措施</div>
             <TextArea
               rows={3}
@@ -355,19 +415,23 @@ export default function Verify() {
         content={
           <div className="release-form">
             <div className="release-form__label">放行理由（单选）</div>
-            <Radio.Group
-              value={releaseCode}
-              onChange={(v) => setReleaseCode(String(v))}
-            >
-              <div className="release-form__options">
-                {RELEASE_REASONS.map((r) => (
-                  <Radio key={r.code} value={r.code} className="release-form__option">
-                    {r.label}
-                  </Radio>
-                ))}
-              </div>
-            </Radio.Group>
-            {releaseReasonOf(releaseCode)?.requires_note && (
+            {releaseOptions.length === 0 ? (
+              <div className="rework-form__empty">暂无可选放行理由，请先在校验配置中添加</div>
+            ) : (
+              <Radio.Group
+                value={releaseCode}
+                onChange={(v) => setReleaseCode(String(v))}
+              >
+                <div className="reason-options">
+                  {releaseOptions.map((r) => (
+                    <Radio key={r.code} value={r.code} className="reason-options__item">
+                      {r.label}
+                    </Radio>
+                  ))}
+                </div>
+              </Radio.Group>
+            )}
+            {needManualNote(releaseOptions.find((r) => r.code === releaseCode)) && (
               <>
                 <div className="release-form__label">补充说明（必填）</div>
                 <TextArea

@@ -10,8 +10,7 @@ import {
   ToolOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { chatText, chatUpload, closeBatch, errMsg, getBatch, manualRelease, rework } from '../api'
-import { RELEASE_REASONS, releaseReasonOf } from '../../utils/releaseReasons'
+import { chatText, chatUpload, closeBatch, errMsg, getBatch, getReleaseReasons, getReworkReasons, manualRelease, rework } from '../api'
 import { useAuth } from '../auth'
 import { conclusionTag, statusTag } from '../App'
 
@@ -23,6 +22,11 @@ const CARRIER_COLOR: Record<string, string> = {
   box: 'green',
   task_order: 'gold',
   vendor_code: 'purple',
+}
+
+/** 是否需手动填写说明：优先用接口的 requires_note，缺失时按文案兑底（含「其他」或「说明」） */
+function needManualNote(opt: { label: string; requires_note?: boolean }): boolean {
+  return opt.requires_note ?? /其他|说明/.test(opt.label)
 }
 
 export default function Chat() {
@@ -39,11 +43,16 @@ export default function Chat() {
   const [reworkSaving, setReworkSaving] = useState(false)
   const [lockExpanded, setLockExpanded] = useState(false)
   const [reworkForm] = Form.useForm()
-  // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）
+  // 异常原因单选：选项来自后端校验配置（仅 is_active=true）；选「其他」时需手动填写原因
+  const [reasonOptions, setReasonOptions] = useState<{ code: string; label: string; requires_note?: boolean }[]>([])
+  const [reasonCode, setReasonCode] = useState('')
+  const [otherReason, setOtherReason] = useState('')
+  // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）；选项来自后端校验配置（仅 is_active=true）
   const [releaseOpen, setReleaseOpen] = useState(false)
   const [releaseCode, setReleaseCode] = useState('')
   const [releaseNote, setReleaseNote] = useState('')
   const [releaseSaving, setReleaseSaving] = useState(false)
+  const [releaseOptions, setReleaseOptions] = useState<{ id: number; code: string; label: string; requires_note?: boolean }[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
 
@@ -102,11 +111,41 @@ export default function Chat() {
     }
   }
 
+  /** 打开录入整改弹窗：拉取启用中的异常原因选项 */
+  const openRework = async () => {
+    setReasonCode('')
+    setOtherReason('')
+    setReworkOpen(true)
+    try {
+      const data = await getReleaseReasons()
+      const opts = (data?.items ?? [])
+        .filter((it: any) => it.is_active)
+        .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .map((it: any) => ({ code: it.code, label: it.label, requires_note: it.requires_note }))
+      setReasonOptions(opts)
+    } catch (e) {
+      message.error(errMsg(e))
+    }
+  }
+
+  const chosenReason = reasonOptions.find((r) => r.code === reasonCode)
+
   const submitRework = async () => {
     const v = await reworkForm.validateFields()
+    if (!reasonCode) {
+      message.warning('请选择异常原因')
+      return
+    }
+    const other = otherReason.trim()
+    if (chosenReason && needManualNote(chosenReason) && !other) {
+      message.warning('选择「其他」时请填写异常原因')
+      return
+    }
+    // 接口仍收文本：「其他」用手动填写内容，其余用选中项文案
+    const reason = chosenReason && needManualNote(chosenReason) ? other : chosenReason!.label
     setReworkSaving(true)
     try {
-      const d = await rework(id, v.reason, v.action)
+      const d = await rework(id, reason, v.action)
       setBatch(d)
       setReworkOpen(false)
       reworkForm.resetFields()
@@ -128,21 +167,38 @@ export default function Chat() {
     }
   }
 
+  /** 打开人工放行弹窗：拉取启用中的放行理由选项 */
+  const openRelease = async () => {
+    setReleaseCode('')
+    setReleaseNote('')
+    setReleaseOpen(true)
+    try {
+      const data = await getReworkReasons()
+      const opts = (data?.items ?? [])
+        .filter((it: any) => it.is_active)
+        .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .map((it: any) => ({ id: it.id, code: it.code, label: it.label, requires_note: it.requires_note }))
+      setReleaseOptions(opts)
+    } catch (e) {
+      message.error(errMsg(e))
+    }
+  }
+
   /** 人工核验放行：locked/rechecking 时人工确认实物无问题，直接通过本批次（无需重传） */
   const submitRelease = async () => {
-    const chosen = releaseReasonOf(releaseCode)
+    const chosen = releaseOptions.find((r) => r.code === releaseCode)
     if (!chosen) {
       message.warning('请选择放行理由')
       return
     }
     const note = releaseNote.trim()
-    if (chosen.requires_note && !note) {
+    if (needManualNote(chosen) && !note) {
       message.warning('选择「其他」时请填写说明')
       return
     }
     setReleaseSaving(true)
     try {
-      const d = await manualRelease(id, chosen.code, chosen.requires_note ? note : undefined)
+      const d = await manualRelease(id, chosen.id, needManualNote(chosen) ? note : undefined)
       setBatch(d)
       setReleaseOpen(false)
       setReleaseCode('')
@@ -157,12 +213,12 @@ export default function Chat() {
 
   /** 二次确认后再提交放行，强调审计责任 */
   const confirmRelease = () => {
-    const chosen = releaseReasonOf(releaseCode)
+    const chosen = releaseOptions.find((r) => r.code === releaseCode)
     if (!chosen) {
       message.warning('请选择放行理由')
       return
     }
-    if (chosen.requires_note && !releaseNote.trim()) {
+    if (needManualNote(chosen) && !releaseNote.trim()) {
       message.warning('选择「其他」时请填写说明')
       return
     }
@@ -210,7 +266,7 @@ export default function Chat() {
               {' '}· 已核验 {batch.last_round} 轮
             </Text>
             {status === 'locked' && canRework && (
-              <Button danger type="primary" size="small" icon={<ToolOutlined />} onClick={() => setReworkOpen(true)}>
+              <Button danger type="primary" size="small" icon={<ToolOutlined />} onClick={openRework}>
                 录入整改
               </Button>
             )}
@@ -218,11 +274,7 @@ export default function Chat() {
               <Button
                 size="small"
                 icon={<SafetyCertificateOutlined />}
-                onClick={() => {
-                  setReleaseCode('')
-                  setReleaseNote('')
-                  setReleaseOpen(true)
-                }}
+                onClick={openRelease}
               >
                 人工放行
               </Button>
@@ -343,9 +395,33 @@ export default function Chat() {
         destroyOnClose
       >
         <Form form={reworkForm} layout="vertical" style={{ marginTop: 12 }}>
-          <Form.Item name="reason" label="异常原因" rules={[{ required: true, message: '请填写异常原因' }]}>
-            <Input.TextArea rows={3} placeholder="例如：包装盒含水量印刷错误，现场物料为 38.5%，任务单为 38.0%" />
-          </Form.Item>
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ marginBottom: 8, fontSize: 13 }}>
+              <Text type="danger">* </Text>异常原因（单选）
+            </div>
+            {reasonOptions.length === 0 ? (
+              <Text type="secondary">暂无可选异常原因，请先在校验配置中添加</Text>
+            ) : (
+              <Radio.Group value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
+                <Space direction="vertical" size={8}>
+                  {reasonOptions.map((r) => (
+                    <Radio key={r.code} value={r.code}>{r.label}</Radio>
+                  ))}
+                </Space>
+              </Radio.Group>
+            )}
+            {chosenReason && needManualNote(chosenReason) && (
+              <Input.TextArea
+                rows={2}
+                style={{ marginTop: 10, marginBottom: 18 }}
+                value={otherReason}
+                onChange={(e) => setOtherReason(e.target.value)}
+                placeholder="请填写具体异常原因（必填）"
+                maxLength={200}
+                showCount
+              />
+            )}
+          </div>
           <Form.Item name="action" label="整改措施" rules={[{ required: true, message: '请填写整改措施' }]}>
             <Input.TextArea rows={3} placeholder="例如：已更换正确版本包装盒，重新拍照待复检" />
           </Form.Item>
@@ -366,26 +442,35 @@ export default function Chat() {
       >
         <div style={{ marginTop: 12 }}>
           <div style={{ marginBottom: 8, fontSize: 13, color: '#555' }}>放行理由（单选）</div>
-          <Radio.Group value={releaseCode} onChange={(e) => setReleaseCode(e.target.value)}>
-            <Space direction="vertical" size={8}>
-              {RELEASE_REASONS.map((r) => (
-                <Radio key={r.code} value={r.code}>{r.label}</Radio>
-              ))}
-            </Space>
-          </Radio.Group>
-          {releaseReasonOf(releaseCode)?.requires_note && (
-            <div style={{ marginTop: 12 }}>
-              <div style={{ marginBottom: 6, fontSize: 13, color: '#555' }}>补充说明（必填）</div>
-              <Input.TextArea
-                rows={3}
-                maxLength={200}
-                showCount
-                value={releaseNote}
-                onChange={(e) => setReleaseNote(e.target.value)}
-                placeholder="请说明人工核验放行的具体理由"
-              />
-            </div>
+          {releaseOptions.length === 0 ? (
+            <Text type="secondary">暂无可选放行理由，请先在校验配置中添加</Text>
+          ) : (
+            <Radio.Group value={releaseCode} onChange={(e) => setReleaseCode(e.target.value)}>
+              <Space direction="vertical" size={8}>
+                {releaseOptions.map((r) => (
+                  <Radio key={r.code} value={r.code}>{r.label}</Radio>
+                ))}
+              </Space>
+            </Radio.Group>
           )}
+          {(() => {
+            const chosen = releaseOptions.find((r) => r.code === releaseCode)
+            return chosen && needManualNote(chosen) ? (
+              <div style={{ marginTop: 12, marginBottom: 18 }}>
+                <div style={{ marginBottom: 6, fontSize: 13, color: '#555' }}>
+                  <Text type="danger">* </Text>补充说明（必填）
+                </div>
+                <Input.TextArea
+                  rows={3}
+                  maxLength={200}
+                  showCount
+                  value={releaseNote}
+                  onChange={(e) => setReleaseNote(e.target.value)}
+                  placeholder="请说明人工核验放行的具体理由"
+                />
+              </div>
+            ) : null
+          })()}
         </div>
       </Modal>
     </div>

@@ -121,10 +121,33 @@ export async function closeBatch(id: number | string): Promise<Batch> {
   return res
 }
 
-/** 人工核验放行：批次 locked/rechecking 时人工确认实物无问题直接通过（返回完整批次详情） */
-export async function manualRelease(id: number | string, reasonCode: string, note?: string): Promise<Batch> {
-  const body: Record<string, string> = { reason_code: reasonCode }
+/** 人工核验放行：批次 locked/rechecking 时人工确认实物无问题直接通过（返回完整批次详情）。reasonId 为选中放行理由的 id */
+export async function manualRelease(id: number | string, reasonId: number, note?: string): Promise<Batch> {
+  const body: Record<string, any> = { id: reasonId }
   if (note) body.note = note
   const res: any = await request.post(`/batches/${id}/manual-release`, body)
   return res
+}
+
+/** 校验配置里的原因/理由选项（与 PC 端校验配置同源） */
+export interface ReasonOption {
+  id: number
+  code: string
+  label: string
+  /** 选中后是否需手动填写说明；接口缺省时由前端按文案兜底 */
+  requires_note?: boolean
+  is_active: boolean
+  sort_order: number
+}
+
+/** 录入整改：异常原因选项（GET /api/release-reasons） */
+export async function getReleaseReasons(): Promise<ReasonOption[]> {
+  const res: any = await request.get('/release-reasons')
+  return res?.items ?? []
+}
+
+/** 人工放行：放行理由选项（GET /api/rework-reasons） */
+export async function getReworkReasons(): Promise<ReasonOption[]> {
+  const res: any = await request.get('/rework-reasons')
+  return res?.items ?? []
 }
