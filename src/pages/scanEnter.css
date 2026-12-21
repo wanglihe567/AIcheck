@@ -42,7 +42,8 @@
 
 .scan-enter__input-row .adm-input {
   flex: 1;
-  --font-size: 15px;
+  --font-size: 13px;
+  --placeholder-color: #bbbfc4;
   height: 44px;
   padding: 0 12px;
   border: 1px solid #e5e6eb;
@@ -89,6 +90,6 @@
   }
 
   .scan-enter__input-row .adm-input {
-    --font-size: 14px;
+    --font-size: 12px;
   }
 }

@@ -309,7 +309,8 @@ export default function QrScanner({ visible, onClose, onResult }: Props) {
           clearable
           onEnterPress={confirmManual}
           style={{
-            '--font-size': '15px',
+            '--font-size': '14px',
+            '--placeholder-color': '#bbbfc4',
             border: '1px solid #e5e6eb',
             borderRadius: 8,
             padding: '10px 12px',

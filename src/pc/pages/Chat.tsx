@@ -47,6 +47,7 @@ export default function Chat() {
   const [reasonOptions, setReasonOptions] = useState<{ id: number; code: string; label: string; requires_note?: boolean }[]>([])
   const [reasonId, setReasonId] = useState<number | ''>('')
   const [otherReason, setOtherReason] = useState('')
+  const [otherReasonError, setOtherReasonError] = useState(false)
   // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）；选项来自后端校验配置（仅 is_active=true）
   const [releaseOpen, setReleaseOpen] = useState(false)
   const [releaseId, setReleaseId] = useState<number | ''>('')
@@ -115,6 +116,7 @@ export default function Chat() {
   const openRework = async () => {
     setReasonId('')
     setOtherReason('')
+    setOtherReasonError(false)
     setReworkOpen(true)
     try {
       const data = await getReworkReasons()
@@ -138,9 +140,11 @@ export default function Chat() {
     }
     const other = otherReason.trim()
     if (chosenReason && needManualNote(chosenReason) && !other) {
+      setOtherReasonError(true)
       message.warning('选择「其他」时请填写异常原因')
       return
     }
+    setOtherReasonError(false)
     // 传选中项 id；「其他」时附带手动填写的具体原因作为 note
     setReworkSaving(true)
     try {
@@ -417,9 +421,13 @@ export default function Chat() {
             {chosenReason && needManualNote(chosenReason) && (
               <Input.TextArea
                 rows={2}
+                status={otherReasonError ? 'error' : undefined}
                 style={{ marginTop: 10, marginBottom: 18 }}
                 value={otherReason}
-                onChange={(e) => setOtherReason(e.target.value)}
+                onChange={(e) => {
+                  setOtherReason(e.target.value)
+                  if (e.target.value.trim()) setOtherReasonError(false)
+                }}
                 placeholder="请填写具体异常原因（必填）"
                 maxLength={200}
                 showCount
