@@ -211,7 +211,7 @@ export default function VerifyConfig() {
   const loadRectify = async () => {
     setLoading(true)
     try {
-      const data = await getReleaseReasons()
+      const data = await getReworkReasons()
       const rows: ConfigRow[] = (data?.items ?? [])
         .slice()
         .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
@@ -227,7 +227,7 @@ export default function VerifyConfig() {
   const loadRelease = async () => {
     setReleaseLoading(true)
     try {
-      const data = await getReworkReasons()
+      const data = await getReleaseReasons()
       const rows: ConfigRow[] = (data?.items ?? [])
         .slice()
         .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
@@ -247,43 +247,43 @@ export default function VerifyConfig() {
 
   // 「录入整改」增删改接入后端接口，成功后重新拉取列表
   const handleCreate = async (text: string, active: boolean) => {
-    await addReleaseReason({ label: text, is_active: active })
+    await addReworkReason({ label: text, is_active: active })
     message.success('已新增')
     await loadRectify()
   }
   const handleUpdate = async (id: number, text: string) => {
-    await updateReleaseReason(id, { label: text })
+    await updateReworkReason(id, { label: text })
     message.success('已修改')
     await loadRectify()
   }
   const handleDelete = async (id: number) => {
-    await deleteReleaseReason(id)
+    await deleteReworkReason(id)
     message.success('已删除')
     await loadRectify()
   }
   const handleToggleActive = async (id: number, active: boolean) => {
-    await updateReleaseReason(id, { is_active: active })
+    await updateReworkReason(id, { is_active: active })
     await loadRectify()
   }
 
   // 「人工放行」增删改接入后端接口，成功后重新拉取列表
   const handleReleaseCreate = async (text: string, active: boolean) => {
-    await addReworkReason({ label: text, is_active: active })
+    await addReleaseReason({ label: text, is_active: active })
     message.success('已新增')
     await loadRelease()
   }
   const handleReleaseUpdate = async (id: number, text: string) => {
-    await updateReworkReason(id, { label: text })
+    await updateReleaseReason(id, { label: text })
     message.success('已修改')
     await loadRelease()
   }
   const handleReleaseDelete = async (id: number) => {
-    await deleteReworkReason(id)
+    await deleteReleaseReason(id)
     message.success('已删除')
     await loadRelease()
   }
   const handleReleaseToggleActive = async (id: number, active: boolean) => {
-    await updateReworkReason(id, { is_active: active })
+    await updateReleaseReason(id, { is_active: active })
     await loadRelease()
   }
 

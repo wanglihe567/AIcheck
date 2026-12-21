@@ -117,7 +117,7 @@ export default function Chat() {
     setOtherReason('')
     setReworkOpen(true)
     try {
-      const data = await getReleaseReasons()
+      const data = await getReworkReasons()
       const opts = (data?.items ?? [])
         .filter((it: any) => it.is_active)
         .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
@@ -173,7 +173,7 @@ export default function Chat() {
     setReleaseNote('')
     setReleaseOpen(true)
     try {
-      const data = await getReworkReasons()
+      const data = await getReleaseReasons()
       const opts = (data?.items ?? [])
         .filter((it: any) => it.is_active)
         .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))

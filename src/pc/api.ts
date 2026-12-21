@@ -134,31 +134,31 @@ export const manualRelease = (id: number, reasonId: number, note?: string) =>
     .post(`/api/batches/${id}/manual-release`, note ? { id: reasonId, note } : { id: reasonId })
     .then((r) => r.data)
 
-// ---------------- 校验配置（录入整改 / 人工放行） ----------------
-/** 获取「录入整改」表格数据（异常原因列表） */
+// ---------------- 校验配置（人工放行 = release-reasons） ----------------
+/** 获取「人工放行」表格数据（放行理由列表） */
 export const getReleaseReasons = () =>
   api.get('/api/release-reasons').then((r) => r.data)
-/** 新增异常原因 */
+/** 新增放行理由 */
 export const addReleaseReason = (d: { label: string; is_active: boolean }) =>
   api.post('/api/release-reasons/create', d).then((r) => r.data)
-/** 修改异常原因（可改文案 / 启用状态） */
+/** 修改放行理由（可改文案 / 启用状态） */
 export const updateReleaseReason = (id: number, d: { label?: string; is_active?: boolean }) =>
   api.put(`/api/release-reasons/${id}/update`, d).then((r) => r.data)
-/** 删除异常原因 */
+/** 删除放行理由 */
 export const deleteReleaseReason = (id: number) =>
   api.delete(`/api/release-reasons/${id}/delete`).then((r) => r.data)
 
-// ---------------- 校验配置（人工放行） ----------------
-/** 获取「人工放行」表格数据（放行理由列表） */
+// ---------------- 校验配置（录入整改 = rework-reasons） ----------------
+/** 获取「录入整改」表格数据（异常原因列表） */
 export const getReworkReasons = () =>
   api.get('/api/rework-reasons').then((r) => r.data)
-/** 新增放行理由 */
+/** 新增异常原因 */
 export const addReworkReason = (d: { label: string; is_active: boolean }) =>
   api.post('/api/rework-reasons/create', d).then((r) => r.data)
-/** 修改放行理由（可改文案 / 启用状态） */
+/** 修改异常原因（可改文案 / 启用状态） */
 export const updateReworkReason = (id: number, d: { label?: string; is_active?: boolean }) =>
   api.put(`/api/rework-reasons/${id}/update`, d).then((r) => r.data)
-/** 删除放行理由 */
+/** 删除异常原因 */
 export const deleteReworkReason = (id: number) =>
   api.delete(`/api/rework-reasons/${id}/delete`).then((r) => r.data)
 

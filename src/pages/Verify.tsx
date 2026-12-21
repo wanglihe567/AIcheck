@@ -124,7 +124,7 @@ export default function Verify() {
     setReason('')
     setReworkOpen(true)
     try {
-      const items = await getReleaseReasons()
+      const items = await getReworkReasons()
       setReasonOptions(
         items
           .filter((it) => it.is_active)
@@ -180,7 +180,7 @@ export default function Verify() {
     setReleaseNote('')
     setReleaseOpen(true)
     try {
-      const items = await getReworkReasons()
+      const items = await getReleaseReasons()
       setReleaseOptions(
         items
           .filter((it) => it.is_active)

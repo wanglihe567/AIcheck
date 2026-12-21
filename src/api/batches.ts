@@ -140,13 +140,13 @@ export interface ReasonOption {
   sort_order: number
 }
 
-/** 录入整改：异常原因选项（GET /api/release-reasons） */
+/** 人工放行：放行理由选项（GET /api/release-reasons） */
 export async function getReleaseReasons(): Promise<ReasonOption[]> {
   const res: any = await request.get('/release-reasons')
   return res?.items ?? []
 }
 
-/** 人工放行：放行理由选项（GET /api/rework-reasons） */
+/** 录入整改：异常原因选项（GET /api/rework-reasons） */
 export async function getReworkReasons(): Promise<ReasonOption[]> {
   const res: any = await request.get('/rework-reasons')
   return res?.items ?? []
