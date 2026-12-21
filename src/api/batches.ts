@@ -109,9 +109,11 @@ export async function chatText(id: number | string, content: string): Promise<Ba
   return res
 }
 
-/** 录入异常整改，进入复检 */
-export async function rework(id: number | string, reason: string, action: string): Promise<Batch> {
-  const res: any = await request.post(`/batches/${id}/rework`, { reason, action })
+/** 录入异常整改，进入复检。reasonId 为选中异常原因的 id；选「其他」时 note 为手动填写的具体原因 */
+export async function rework(id: number | string, reasonId: number, action: string, note?: string): Promise<Batch> {
+  const body: Record<string, any> = { id: reasonId, action }
+  if (note) body.note = note
+  const res: any = await request.post(`/batches/${id}/rework`, body)
   return res
 }
 

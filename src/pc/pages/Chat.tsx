@@ -44,12 +44,12 @@ export default function Chat() {
   const [lockExpanded, setLockExpanded] = useState(false)
   const [reworkForm] = Form.useForm()
   // 异常原因单选：选项来自后端校验配置（仅 is_active=true）；选「其他」时需手动填写原因
-  const [reasonOptions, setReasonOptions] = useState<{ code: string; label: string; requires_note?: boolean }[]>([])
-  const [reasonCode, setReasonCode] = useState('')
+  const [reasonOptions, setReasonOptions] = useState<{ id: number; code: string; label: string; requires_note?: boolean }[]>([])
+  const [reasonId, setReasonId] = useState<number | ''>('')
   const [otherReason, setOtherReason] = useState('')
   // 人工放行弹窗：理由单选 + 补充说明（仅 requires_note 选项显示）；选项来自后端校验配置（仅 is_active=true）
   const [releaseOpen, setReleaseOpen] = useState(false)
-  const [releaseCode, setReleaseCode] = useState('')
+  const [releaseId, setReleaseId] = useState<number | ''>('')
   const [releaseNote, setReleaseNote] = useState('')
   const [releaseSaving, setReleaseSaving] = useState(false)
   const [releaseOptions, setReleaseOptions] = useState<{ id: number; code: string; label: string; requires_note?: boolean }[]>([])
@@ -113,7 +113,7 @@ export default function Chat() {
 
   /** 打开录入整改弹窗：拉取启用中的异常原因选项 */
   const openRework = async () => {
-    setReasonCode('')
+    setReasonId('')
     setOtherReason('')
     setReworkOpen(true)
     try {
@@ -121,18 +121,18 @@ export default function Chat() {
       const opts = (data?.items ?? [])
         .filter((it: any) => it.is_active)
         .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-        .map((it: any) => ({ code: it.code, label: it.label, requires_note: it.requires_note }))
+        .map((it: any) => ({ id: it.id, code: it.code, label: it.label, requires_note: it.requires_note }))
       setReasonOptions(opts)
     } catch (e) {
       message.error(errMsg(e))
     }
   }
 
-  const chosenReason = reasonOptions.find((r) => r.code === reasonCode)
+  const chosenReason = reasonOptions.find((r) => r.id === reasonId)
 
   const submitRework = async () => {
     const v = await reworkForm.validateFields()
-    if (!reasonCode) {
+    if (!reasonId) {
       message.warning('请选择异常原因')
       return
     }
@@ -141,11 +141,15 @@ export default function Chat() {
       message.warning('选择「其他」时请填写异常原因')
       return
     }
-    // 接口仍收文本：「其他」用手动填写内容，其余用选中项文案
-    const reason = chosenReason && needManualNote(chosenReason) ? other : chosenReason!.label
+    // 传选中项 id；「其他」时附带手动填写的具体原因作为 note
     setReworkSaving(true)
     try {
-      const d = await rework(id, reason, v.action)
+      const d = await rework(
+        id,
+        chosenReason!.id,
+        v.action,
+        needManualNote(chosenReason!) ? other : undefined,
+      )
       setBatch(d)
       setReworkOpen(false)
       reworkForm.resetFields()
@@ -169,7 +173,7 @@ export default function Chat() {
 
   /** 打开人工放行弹窗：拉取启用中的放行理由选项 */
   const openRelease = async () => {
-    setReleaseCode('')
+    setReleaseId('')
     setReleaseNote('')
     setReleaseOpen(true)
     try {
@@ -186,7 +190,7 @@ export default function Chat() {
 
   /** 人工核验放行：locked/rechecking 时人工确认实物无问题，直接通过本批次（无需重传） */
   const submitRelease = async () => {
-    const chosen = releaseOptions.find((r) => r.code === releaseCode)
+    const chosen = releaseOptions.find((r) => r.id === releaseId)
     if (!chosen) {
       message.warning('请选择放行理由')
       return
@@ -201,7 +205,7 @@ export default function Chat() {
       const d = await manualRelease(id, chosen.id, needManualNote(chosen) ? note : undefined)
       setBatch(d)
       setReleaseOpen(false)
-      setReleaseCode('')
+      setReleaseId('')
       setReleaseNote('')
       message.success('已人工放行，本批次核验通过')
     } catch (e) {
@@ -213,7 +217,7 @@ export default function Chat() {
 
   /** 二次确认后再提交放行，强调审计责任 */
   const confirmRelease = () => {
-    const chosen = releaseOptions.find((r) => r.code === releaseCode)
+    const chosen = releaseOptions.find((r) => r.id === releaseId)
     if (!chosen) {
       message.warning('请选择放行理由')
       return
@@ -402,10 +406,10 @@ export default function Chat() {
             {reasonOptions.length === 0 ? (
               <Text type="secondary">暂无可选异常原因，请先在校验配置中添加</Text>
             ) : (
-              <Radio.Group value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
+              <Radio.Group value={reasonId} onChange={(e) => setReasonId(e.target.value)}>
                 <Space direction="vertical" size={8}>
                   {reasonOptions.map((r) => (
-                    <Radio key={r.code} value={r.code}>{r.label}</Radio>
+                    <Radio key={r.id} value={r.id}>{r.label}</Radio>
                   ))}
                 </Space>
               </Radio.Group>
@@ -437,7 +441,7 @@ export default function Chat() {
         onCancel={() => setReleaseOpen(false)}
         okText="通过此次核验"
         cancelText="取消"
-        okButtonProps={{ disabled: !releaseCode }}
+        okButtonProps={{ disabled: !releaseId }}
         destroyOnClose
       >
         <div style={{ marginTop: 12 }}>
@@ -445,16 +449,16 @@ export default function Chat() {
           {releaseOptions.length === 0 ? (
             <Text type="secondary">暂无可选放行理由，请先在校验配置中添加</Text>
           ) : (
-            <Radio.Group value={releaseCode} onChange={(e) => setReleaseCode(e.target.value)}>
+            <Radio.Group value={releaseId} onChange={(e) => setReleaseId(e.target.value)}>
               <Space direction="vertical" size={8}>
                 {releaseOptions.map((r) => (
-                  <Radio key={r.code} value={r.code}>{r.label}</Radio>
+                  <Radio key={r.id} value={r.id}>{r.label}</Radio>
                 ))}
               </Space>
             </Radio.Group>
           )}
           {(() => {
-            const chosen = releaseOptions.find((r) => r.code === releaseCode)
+            const chosen = releaseOptions.find((r) => r.id === releaseId)
             return chosen && needManualNote(chosen) ? (
               <div style={{ marginTop: 12, marginBottom: 18 }}>
                 <div style={{ marginBottom: 6, fontSize: 13, color: '#555' }}>
