@@ -111,7 +111,7 @@ export async function chatText(id: number | string, content: string): Promise<Ba
 
 /** 录入异常整改，进入复检。reasonId 为选中异常原因的 id；选「其他」时 note 为手动填写的具体原因 */
 export async function rework(id: number | string, reasonId: number, action: string, note?: string): Promise<Batch> {
-  const body: Record<string, any> = { id: reasonId, action }
+  const body: Record<string, any> = { reason_id: reasonId, action }
   if (note) body.note = note
   const res: any = await request.post(`/batches/${id}/rework`, body)
   return res
@@ -125,7 +125,7 @@ export async function closeBatch(id: number | string): Promise<Batch> {
 
 /** 人工核验放行：批次 locked/rechecking 时人工确认实物无问题直接通过（返回完整批次详情）。reasonId 为选中放行理由的 id */
 export async function manualRelease(id: number | string, reasonId: number, note?: string): Promise<Batch> {
-  const body: Record<string, any> = { id: reasonId }
+  const body: Record<string, any> = { reason_id: reasonId }
   if (note) body.note = note
   const res: any = await request.post(`/batches/${id}/manual-release`, body)
   return res

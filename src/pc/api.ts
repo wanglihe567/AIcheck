@@ -127,13 +127,13 @@ export const chatText = (id: number, content: string) =>
   api.post(`/api/batches/${id}/chat-text`, { content }).then((r) => r.data)
 export const rework = (id: number, reasonId: number, action: string, note?: string) =>
   api
-    .post(`/api/batches/${id}/rework`, note ? { id: reasonId, action, note } : { id: reasonId, action })
+    .post(`/api/batches/${id}/rework`, note ? { reason_id: reasonId, action, note } : { reason_id: reasonId, action })
     .then((r) => r.data)
 export const closeBatch = (id: number) =>
   api.post(`/api/batches/${id}/close`).then((r) => r.data)
 export const manualRelease = (id: number, reasonId: number, note?: string) =>
   api
-    .post(`/api/batches/${id}/manual-release`, note ? { id: reasonId, note } : { id: reasonId })
+    .post(`/api/batches/${id}/manual-release`, note ? { reason_id: reasonId, note } : { reason_id: reasonId })
     .then((r) => r.data)
 
 // ---------------- 校验配置（人工放行 = release-reasons） ----------------
