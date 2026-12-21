@@ -431,7 +431,8 @@
 .scan-mode__row .adm-input {
   flex: 1;
   min-width: 0;
-  --font-size: 20px;
+  --font-size: 15px;
+  --placeholder-color: #bbbfc4;
   height: 54px;
   padding: 0 14px;
   border: 1px solid #e5e6eb;

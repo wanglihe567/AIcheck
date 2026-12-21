@@ -133,18 +133,24 @@ export default function Chat() {
   const chosenReason = reasonOptions.find((r) => r.id === reasonId)
 
   const submitRework = async () => {
-    const v = await reworkForm.validateFields()
     if (!reasonId) {
       message.warning('请选择异常原因')
       return
     }
+    // 先标记「其他」未填的红框，再校验整改措施，保证 1、2 能同时变红
     const other = otherReason.trim()
-    if (chosenReason && needManualNote(chosenReason) && !other) {
-      setOtherReasonError(true)
+    const needNote = !!chosenReason && needManualNote(chosenReason)
+    setOtherReasonError(needNote && !other)
+    let v: { action: string }
+    try {
+      v = await reworkForm.validateFields()
+    } catch {
+      return
+    }
+    if (needNote && !other) {
       message.warning('选择「其他」时请填写异常原因')
       return
     }
-    setOtherReasonError(false)
     // 传选中项 id；「其他」时附带手动填写的具体原因作为 note
     setReworkSaving(true)
     try {
