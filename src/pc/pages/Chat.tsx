@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   Alert, Button, Card, Empty, Form, Image, Input, Modal, Popconfirm, Radio, Space, Spin, Tag,
@@ -6,8 +6,8 @@ import {
 } from 'antd'
 import {
   ArrowLeftOutlined, CheckCircleOutlined, CloseCircleOutlined, CameraOutlined,
-  FileDoneOutlined, LockOutlined, RobotOutlined, SafetyCertificateOutlined, SendOutlined,
-  ToolOutlined,
+  DownOutlined, FileDoneOutlined, LockOutlined, RightOutlined, RobotOutlined,
+  SafetyCertificateOutlined, SendOutlined, ToolOutlined,
   UserOutlined,
 } from '@ant-design/icons'
 import { chatText, chatUpload, closeBatch, errMsg, getBatch, getReleaseReasons, getReworkReasons, manualRelease, rework } from '../api'
@@ -571,6 +571,40 @@ function ResultCard({ payload, content }: { payload: any; content: string }) {
   const failCount = rows.filter((r) => r.result === 'fail').length
   const naCount = rows.filter((r) => r.result === 'na').length
 
+  // 两级折叠：组级（整组行列表显隐）+ 行级（单行详情显隐）
+  // 一致组在上默认整组收起，需关注组在下默认展开且逐行展开；全部通过时一致组也收起
+  const passRows = useMemo(() => rows.filter((r) => r.result === 'pass'), [rows])
+  const otherRows = useMemo(() => rows.filter((r) => r.result !== 'pass'), [rows])
+  const defaultExpanded = useMemo(() => new Set(otherRows.map((r) => r.row_no)), [otherRows])
+  const [expanded, setExpanded] = useState<Set<number>>(defaultExpanded)
+  const [passGroupOpen, setPassGroupOpen] = useState(false)
+  const [otherGroupOpen, setOtherGroupOpen] = useState(conclusion !== 'pass')
+
+  const toggleRow = (rowNo: number) => {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(rowNo)) next.delete(rowNo)
+      else next.add(rowNo)
+      return next
+    })
+  }
+  const allExpanded =
+    rows.length > 0 &&
+    (passRows.length === 0 || passGroupOpen) &&
+    (otherRows.length === 0 || otherGroupOpen) &&
+    rows.every((r) => expanded.has(r.row_no))
+  const toggleAll = () => {
+    if (allExpanded) {
+      setExpanded(new Set())
+      setPassGroupOpen(false)
+      setOtherGroupOpen(false)
+    } else {
+      setExpanded(new Set(rows.map((r) => r.row_no)))
+      setPassGroupOpen(true)
+      setOtherGroupOpen(true)
+    }
+  }
+
   const head =
     conclusion === 'pass'
       ? { color: '#f6ffed', border: '#b7eb8f', icon: <CheckCircleOutlined style={{ color: '#52c41a' }} />, title: `第 ${payload?.round} 轮核验：全部一致，批次已解锁 ✅` }
@@ -599,17 +633,63 @@ function ResultCard({ payload, content }: { payload: any; content: string }) {
         {payload?.qr_count > 0 && <Tag color="purple">二维码/条码 {payload.qr_count} 个</Tag>}
       </Space>
 
+      {/* 不一致信息合集：暂时隐藏，改由下方分组逐行展示不一致详情
       {conclusion !== 'pass' && payload?.fail_msgs?.length > 0 && (
         <Alert
           type="error" showIcon style={{ marginBottom: 10, padding: '6px 10px' }}
           message={<Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 13 }}>{(payload.fail_msgs || []).join('\n')}</Paragraph>}
         />
       )}
+      */}
 
       {rows.length > 0 && (
-        <Space direction="vertical" size={8} style={{ width: '100%' }}>
-          {rows.map((r) => <RowResult key={r.row_no} row={r} />)}
-        </Space>
+        <>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
+            <Button type="link" size="small" style={{ fontSize: 12, padding: 0 }} onClick={toggleAll}>
+              {allExpanded ? '全部收起' : '全部展开'}
+            </Button>
+          </div>
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            {passRows.length > 0 && (
+              <div
+                onClick={() => setPassGroupOpen((o) => !o)}
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+              >
+                <Text type="success" style={{ fontSize: 12 }}>
+                  {passGroupOpen ? '▼' : '▶'} ✅ 一致（{passRows.length} 行）{!passGroupOpen && ' · 点击展开'}
+                </Text>
+                <Button
+                  type="link" size="small" style={{ fontSize: 12, padding: 0 }}
+                  onClick={(e) => { e.stopPropagation(); setPassGroupOpen((o) => !o) }}
+                >
+                  {passGroupOpen ? '收起本组' : '展开本组'}
+                </Button>
+              </div>
+            )}
+            {passGroupOpen && passRows.map((r) => (
+              <RowResult key={r.row_no} row={r} expanded={expanded.has(r.row_no)} onToggle={() => toggleRow(r.row_no)} />
+            ))}
+            {otherRows.length > 0 && (
+              <div
+                onClick={() => setOtherGroupOpen((o) => !o)}
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: passRows.length > 0 ? 4 : 0, cursor: 'pointer', userSelect: 'none' }}
+              >
+                <Text type="danger" style={{ fontSize: 12 }}>
+                  {otherGroupOpen ? '▼' : '▶'} ⚠️ 需关注（{otherRows.length} 行）{!otherGroupOpen && ' · 点击展开'}
+                </Text>
+                <Button
+                  type="link" size="small" style={{ fontSize: 12, padding: 0 }}
+                  onClick={(e) => { e.stopPropagation(); setOtherGroupOpen((o) => !o) }}
+                >
+                  {otherGroupOpen ? '收起本组' : '展开本组'}
+                </Button>
+              </div>
+            )}
+            {otherGroupOpen && otherRows.map((r) => (
+              <RowResult key={r.row_no} row={r} expanded={expanded.has(r.row_no)} onToggle={() => toggleRow(r.row_no)} />
+            ))}
+          </Space>
+        </>
       )}
 
       {conclusion === 'pass' && (
@@ -629,7 +709,7 @@ function ResultCard({ payload, content }: { payload: any; content: string }) {
   )
 }
 
-function RowResult({ row }: { row: any }) {
+function RowResult({ row, expanded, onToggle }: { row: any; expanded: boolean; onToggle: () => void }) {
   const pass = row.result === 'pass'
   const na = row.result === 'na'
   const values: any[] = row.values || []
@@ -639,8 +719,15 @@ function RowResult({ row }: { row: any }) {
       borderLeft: `4px solid ${pass ? '#52c41a' : na ? '#d9d9d9' : '#ff4d4f'}`,
       padding: '8px 12px',
     }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+      <div
+        onClick={onToggle}
+        style={{
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          marginBottom: expanded ? 6 : 0, cursor: 'pointer', userSelect: 'none',
+        }}
+      >
         <Space size={6}>
+          {expanded ? <DownOutlined style={{ fontSize: 10, color: '#999' }} /> : <RightOutlined style={{ fontSize: 10, color: '#999' }} />}
           <Text strong style={{ fontSize: 13 }}>第 {row.row_no} 行</Text>
           <Tag color={pass ? 'success' : na ? 'default' : 'error'} style={{ marginInlineEnd: 0 }}>
             {pass ? '一致' : na ? '未比对' : '不一致'}
@@ -648,7 +735,7 @@ function RowResult({ row }: { row: any }) {
         </Space>
         {!pass && !na && <Text type="danger" style={{ fontSize: 12 }}>{row.remark}</Text>}
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {expanded && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {values.map((v, i) => {
           const missing = !v.value
           return (
@@ -672,7 +759,7 @@ function RowResult({ row }: { row: any }) {
             </div>
           )
         })}
-      </div>
+      </div>}
     </div>
   )
 }
