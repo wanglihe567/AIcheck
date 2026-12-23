@@ -15,10 +15,19 @@ export interface TargetOptions {
   gtins: string[]
 }
 
-/** 获取数据核对组列表 */
+/**
+ * 核对组列表排序：首条保持不动（默认核对组置顶），其余按 id 倒序，
+ * 新建 / 复制出的组自然排在前面（与 PC 端一致）。
+ */
+export function sortGroupsKeepFirst<T extends { id: number }>(items: T[]): T[] {
+  if (items.length <= 2) return items
+  return [items[0], ...items.slice(1).sort((a, b) => b.id - a.id)]
+}
+
+/** 获取数据核对组列表（首条保持，其余倒序） */
 export async function fetchGroups(): Promise<CoreGroup[]> {
   const res: any = await request.get('/groups')
-  return res.items || []
+  return sortGroupsKeepFirst(res.items || [])
 }
 
 /** 获取某核对组的核验指针可选项（生产批号 / GTIN） */
@@ -47,6 +56,113 @@ export async function uploadBaseline(groupId: number, carrier: 'task_order' | 'v
 export async function getGroupBaseline(groupId: number) {
   const res: any = await request.get(`/groups/${groupId}`)
   return res
+}
+
+// ---------------- 核对组管理（移动端整合 PC 端「数据核对组」功能） ----------------
+
+/** 载体常量（与 PC 端一致） */
+export const CARRIERS = [
+  { code: 'seal_sticker', name: '封口贴' },
+  { code: 'aluminum_foil', name: '铝箔' },
+  { code: 'box', name: '包装盒' },
+  { code: 'task_order', name: '生产任务单' },
+  { code: 'vendor_code', name: '厂商代码' }
+]
+
+/** 物料字段库字段 */
+export interface MatField {
+  id: number
+  carrier_type: string
+  field_label: string
+  match_type: string
+  is_list: boolean
+  source: string
+}
+
+/** 获取物料字段库（按载体分组） */
+export async function fetchMaterialFields(): Promise<Record<string, MatField[]>> {
+  const res: any = await request.get('/material-fields')
+  return res.fields || {}
+}
+
+/** 核对组详情（含 rows：cells 里每个载体带 field_id） */
+export interface GroupRowCell {
+  field_id?: number
+  field_label?: string
+}
+export interface GroupDetail {
+  id: number
+  name: string
+  remark?: string
+  rows?: { cells: Record<string, GroupRowCell> }[]
+}
+
+export async function fetchGroupDetail(groupId: number): Promise<GroupDetail> {
+  return request.get(`/groups/${groupId}`)
+}
+
+export async function createGroup(d: { name: string; remark?: string }): Promise<CoreGroup> {
+  return request.post('/groups', d)
+}
+
+export async function updateGroup(groupId: number, d: { name?: string; remark?: string }) {
+  return request.put(`/groups/${groupId}`, d)
+}
+
+export async function deleteGroupApi(groupId: number) {
+  return request.delete(`/groups/${groupId}`)
+}
+
+/** 保存比对关系行：payload 为 [{ 载体code: field_id, ... }, ...] */
+export async function saveGroupRowsApi(groupId: number, rows: Record<string, number>[]) {
+  return request.put(`/groups/${groupId}/rows`, { rows })
+}
+
+/** 物料外观提示：可配置载体 + 当前描述 */
+export interface AppearanceHintsData {
+  carriers: { code: string; name: string }[]
+  appearance_hints: Record<string, string>
+}
+
+export async function fetchAppearanceHints(groupId: number): Promise<AppearanceHintsData> {
+  const res: any = await request.get(`/groups/${groupId}/appearance-hints`)
+  return { carriers: res?.carriers || [], appearance_hints: res?.appearance_hints || {} }
+}
+
+/** 上传物料照片 → AI 生成外观描述（不入库，仅返回文本） */
+export async function generateAppearanceHint(groupId: number, carrier: string, file: File): Promise<string> {
+  const fd = new FormData()
+  fd.append('file', file)
+  const res: any = await request.post(`/groups/${groupId}/appearance-hints/${carrier}`, fd, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000
+  })
+  if (typeof res === 'string') return res.trim()
+  return String(
+    res?.appearance_hint ?? res?.hint ?? res?.description ?? res?.text ??
+    res?.appearance_hints?.[carrier] ?? res?.data ?? ''
+  ).trim()
+}
+
+/** 保存外观提示（JSON 一次性提交） */
+export async function saveAppearanceHintsApi(groupId: number, hints: Record<string, string>) {
+  return request.put(`/groups/${groupId}/appearance-hints`, { appearance_hints: hints })
+}
+
+/** 当前用户是否有配置管理权限（与 PC 端 config:manage 对齐；后端不可达时降级读 Keycloak 角色） */
+export async function checkCanManage(): Promise<boolean> {
+  try {
+    const me: any = await request.get('/auth/me')
+    const perms: string[] = Array.isArray(me?.permissions) ? me.permissions : []
+    return perms.includes('*') || perms.includes('config:manage')
+  } catch {
+    const kc = (window as any).__keycloak
+    const roles: string[] = [
+      ...(kc?.tokenParsed?.realm_access?.roles || []),
+      ...((kc?.tokenParsed?.resource_access?.ebmedical_verification?.roles) || [])
+    ]
+    return roles.some((r) => ['admin', 'manager'].includes(r))
+  }
 }
 
 const GROUP_KEY = 'new_agent_group'

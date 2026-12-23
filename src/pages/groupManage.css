@@ -1,0 +1,503 @@
+/* 移动端数据核对组管理页（整合 PC 端 Groups 功能） */
+
+.gm-page {
+  min-height: 100vh;
+  height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f5f6f8;
+  padding: 0 16px;
+}
+
+/* ---------- 头部 ---------- */
+
+.gm-header {
+  flex: 0 0 auto;
+  padding: 20px 4px 12px;
+}
+
+.gm-title {
+  font-size: 22px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.gm-title--sm {
+  font-size: 18px;
+  margin-top: 4px;
+  word-break: break-all;
+}
+
+.gm-readonly {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #ff8f1f;
+}
+
+.gm-back {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 16px;
+  color: #1677ff;
+  cursor: pointer;
+}
+
+/* 两步指示器 */
+.gm-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gm-step {
+  font-size: 13px;
+  color: #b6bcc6;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.gm-step--on {
+  color: #1677ff;
+  background: #e6f0ff;
+  font-weight: 600;
+}
+
+/* 可点击直接跳到第二步 */
+.gm-step--tap {
+  cursor: pointer;
+}
+
+.gm-step-line {
+  width: 20px;
+  height: 1px;
+  background: #d7dbe0;
+}
+
+/* ---------- 主体 ---------- */
+
+.gm-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 12px;
+  scrollbar-width: none;
+}
+
+.gm-body::-webkit-scrollbar {
+  display: none;
+}
+
+.gm-center {
+  display: flex;
+  justify-content: center;
+  padding: 60px 0;
+}
+
+.gm-empty {
+  background: #fff;
+  border-radius: 14px;
+  padding: 32px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #8f959e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.gm-note {
+  font-size: 12px;
+  line-height: 19px;
+  color: #8f959e;
+  background: #f0f6ff;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 0;
+}
+
+.gm-dirty {
+  margin: 0;
+  font-size: 12px;
+  color: #ff8f1f;
+}
+
+/* 列表搜索框 */
+.gm-search {
+  background: #fff;
+  border-radius: 12px;
+  padding: 6px 10px;
+  --border-radius: 8px;
+}
+
+/* ---------- 核对组卡片（列表视图） ---------- */
+
+.gm-card {
+  background: #fff;
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.05);
+}
+
+.gm-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gm-card__name {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.gm-card__arrow {
+  color: #c2c7ce;
+  font-size: 20px;
+}
+
+.gm-card__remark {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #8f959e;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gm-card__tags {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gm-tag {
+  font-size: 12px;
+  color: #4e5561;
+  background: #f2f3f5;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+.gm-tag--blue {
+  color: #1677ff;
+  background: #e6f0ff;
+}
+
+.gm-card__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #f2f3f5;
+}
+
+/* ---------- 比对行卡片（配置视图，替代 PC 表格） ---------- */
+
+.gm-row {
+  background: #fff;
+  border-radius: 14px;
+  padding: 12px 16px 14px;
+  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.05);
+}
+
+.gm-row__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.gm-row__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.gm-row__count {
+  font-size: 12px;
+  color: #00b578;
+}
+
+.gm-row__count--bad {
+  color: #ff8f1f;
+}
+
+.gm-row__del {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: #f53f3f;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.gm-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: none;
+  background: none;
+  padding: 11px 0;
+  border-bottom: 1px solid #f5f6f8;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gm-cell:last-of-type {
+  border-bottom: none;
+}
+
+.gm-cell:disabled {
+  cursor: default;
+}
+
+.gm-cell__carrier {
+  flex: 0 0 84px;
+  font-size: 14px;
+  color: #4e5561;
+}
+
+.gm-cell__field {
+  flex: 1 1 auto;
+  font-size: 14px;
+  color: #1f2329;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gm-cell__field--empty {
+  color: #b6bcc6;
+}
+
+.gm-cell__arrow {
+  color: #c2c7ce;
+  font-size: 18px;
+}
+
+.gm-addrow {
+  margin: 4px 0 12px;
+  border-radius: 12px;
+}
+
+/* ---------- 外观提示卡片 ---------- */
+
+.gm-hint {
+  background: #fff;
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.05);
+}
+
+.gm-hint__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gm-hint__name {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.gm-hint__status {
+  font-size: 12px;
+}
+
+.gm-hint__status--ok {
+  color: #00b578;
+}
+
+.gm-hint__status--miss {
+  color: #f53f3f;
+}
+
+.gm-hint__status--doing {
+  color: #1677ff;
+}
+
+.gm-hint__text {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: #4e5561;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gm-hint__text--empty {
+  color: #b6bcc6;
+}
+
+.gm-hint__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ---------- 底部操作栏 ---------- */
+
+.gm-footer {
+  flex: 0 0 auto;
+  padding: 10px 4px;
+  background: #fff;
+  margin: 0 -16px;
+  padding-left: 16px;
+  padding-right: 16px;
+  box-shadow: 0 -2px 10px rgba(31, 35, 41, 0.05);
+}
+
+.gm-footer__row {
+  display: flex;
+  gap: 12px;
+}
+
+.gm-footer__half {
+  flex: 1;
+}
+
+/* ---------- 弹层：字段选择 ---------- */
+
+.gm-picker {
+  border-radius: 16px 16px 0 0;
+  padding: 16px;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.gm-picker__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2329;
+  margin-bottom: 10px;
+}
+
+.gm-picker__search {
+  margin-bottom: 8px;
+}
+
+.gm-picker__list {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+}
+
+.gm-picker__item {
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 14px 4px;
+  font-size: 15px;
+  color: #1f2329;
+  border-bottom: 1px solid #f5f6f8;
+  cursor: pointer;
+}
+
+.gm-picker__item--on {
+  color: #1677ff;
+  font-weight: 600;
+}
+
+.gm-picker__item--clear {
+  color: #f53f3f;
+}
+
+.gm-picker__none {
+  text-align: center;
+  color: #b6bcc6;
+  font-size: 13px;
+  padding: 30px 0;
+}
+
+/* ---------- 弹层：外观描述编辑 ---------- */
+
+.gm-hintedit {
+  border-radius: 16px 16px 0 0;
+  padding: 16px;
+}
+
+.gm-hintedit__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2329;
+  margin-bottom: 12px;
+}
+
+.gm-hintedit__actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.gm-hintedit__actions .adm-button {
+  flex: 1;
+}
+
+/* ---------- 弹层：新建 / 编辑组 ---------- */
+
+.gm-meta {
+  border-radius: 16px 16px 0 0;
+  padding: 16px;
+}
+
+.gm-meta__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2329;
+  margin-bottom: 14px;
+}
+
+.gm-meta__field {
+  background: #f5f6f8;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.gm-meta__label {
+  display: block;
+  font-size: 12px;
+  color: #8f959e;
+  margin-bottom: 6px;
+}
+
+.gm-meta__copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+  color: #4e5561;
+  margin-bottom: 16px;
+}
+
+/* ---------- 弹层内图片来源 ---------- */
+
+.gm-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}

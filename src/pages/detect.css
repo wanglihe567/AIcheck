@@ -22,6 +22,25 @@
   letter-spacing: 0.5px;
 }
 
+/* 标题行：右侧「数据核对组」管理入口（整合 PC 端功能） */
+.detect-page__title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detect-page__groups-entry {
+  flex: 0 0 auto;
+  border: 1px solid #1677ff;
+  background: #f0f6ff;
+  color: #1677ff;
+  font-size: 14px;
+  border-radius: 16px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
 .detect-page__subtitle {
   margin-top: 8px;
   font-size: 17px;

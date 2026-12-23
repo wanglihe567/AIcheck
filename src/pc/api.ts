@@ -70,7 +70,16 @@ export const scanMaterialFields = (carrier_type: string, file: File) => {
 }
 
 // ---------------- 数据核对组 ----------------
-export const listGroups = () => api.get('/api/groups').then((r) => r.data)
+/** 首条保持（默认核对组置顶），其余按 id 倒序，新建 / 复制的组自然靠前（与移动端一致） */
+export function sortGroupsKeepFirst<T extends { id: number }>(items: T[]): T[] {
+  if (items.length <= 2) return items
+  return [items[0], ...items.slice(1).sort((a, b) => b.id - a.id)]
+}
+export const listGroups = () =>
+  api.get('/api/groups').then((r) => {
+    r.data.items = sortGroupsKeepFirst(r.data.items || [])
+    return r.data
+  })
 export const createGroup = (d: { name: string; remark?: string }) =>
   api.post('/api/groups', d).then((r) => r.data)
 export const updateGroup = (id: number, d: { name: string; remark?: string }) =>

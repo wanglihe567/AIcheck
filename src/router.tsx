@@ -3,6 +3,7 @@ import AuthGuard from '@/components/AuthGuard'
 import Detect from '@/pages/Detect'
 import Verify from '@/pages/Verify'
 import Login from '@/pages/Login'
+import GroupManage from '@/pages/GroupManage'
 
 /**
  * 移动端路由（两步流程）：
@@ -36,6 +37,15 @@ export const router = createBrowserRouter([
     element: (
       <AuthGuard>
         <Verify />
+      </AuthGuard>
+    )
+  },
+  {
+    // 数据核对组管理（整合 PC 端功能，移动端交互整改版）
+    path: '/groups',
+    element: (
+      <AuthGuard>
+        <GroupManage />
       </AuthGuard>
     )
   }

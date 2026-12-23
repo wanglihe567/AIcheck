@@ -6,7 +6,7 @@ import {
 } from 'antd'
 import {
   ArrowLeftOutlined, ArrowRightOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleOutlined,
-  PlusOutlined, ReloadOutlined, SaveOutlined, UploadOutlined,
+  PlusOutlined, ReloadOutlined, SaveOutlined, SearchOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import {
   CARRIERS, createGroup, deleteGroup, errMsg, getAppearanceHints, getGroup, getMaterialFields,
@@ -67,14 +67,17 @@ export default function Groups() {
   const [generatingHints, setGeneratingHints] = useState<Record<string, boolean>>({})
   const [editHint, setEditHint] = useState<{ code: string; name: string; value: string } | null>(null)
   const [editHintSaving, setEditHintSaving] = useState(false)
+  // 核对组名称搜索（仅筛选左侧列表展示，不影响选中/默认模板逻辑）
+  const [groupKeyword, setGroupKeyword] = useState('')
   // 切换核对组时丢弃过期响应，避免 A 组结果刷进 B 组
   const loadSeq = useRef(0)
 
-  const loadGroups = async (selectId?: number) => {
+  /** pickFirst：忽略当前选中，强制默认选中列表第一条（删除后使用） */
+  const loadGroups = async (selectId?: number, pickFirst = false) => {
     try {
       const data = await listGroups()
       setGroups(data.items)
-      const target = selectId ?? groupId ?? data.items[0]?.id
+      const target = pickFirst ? data.items[0]?.id : selectId ?? groupId ?? data.items[0]?.id
       if (target) {
         setGroupId(target)
         loadGroup(target)
@@ -237,6 +240,11 @@ export default function Groups() {
     [groups],
   )
 
+  const filteredGroups = useMemo(() => {
+    const kw = groupKeyword.trim()
+    return kw ? groups.filter((g) => g.name.includes(kw)) : groups
+  }, [groups, groupKeyword])
+
   const openMeta = (mode: 'create' | 'edit', g?: GroupItem, prefillName?: string, withDefaultCopy = false) => {
     setMetaModal({ mode, id: g?.id })
     setCopyDefault(mode === 'create' && withDefaultCopy)
@@ -314,8 +322,8 @@ export default function Groups() {
     try {
       await deleteGroup(g.id)
       message.success('核对组已删除')
-      if (groupId === g.id) setGroupId(null)
-      loadGroups()
+      // 删除后无论原选中项是谁，都默认选中第一条（闭包里的 groupId 可能指向已删组，不能复用）
+      loadGroups(undefined, true)
     } catch (e) {
       message.error(errMsg(e))
     }
@@ -431,16 +439,31 @@ export default function Groups() {
         <ExclamationCircleOutlined style={{ marginRight: 6 }} />
         填写完对比关系后点击下一步填写外观物料提示。
       </div>
-      <Row gutter={16}>
-      <Col span={7} xl={6}>
+      {/* 两栏占满视口剩余高度（Header 64 + Content 上下 margin 32 + 顶部提示约 34），左右各自内部滚动 */}
+      <Row gutter={16} style={{ height: 'calc(100vh - 132px)' }}>
+      <Col span={7} xl={6} style={{ height: '100%' }}>
         <Card
           title="数据核对组"
           extra={writable && <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => openMeta('create')}>新建</Button>}
-          styles={{ body: { padding: 8 } }}
+          style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+          styles={{ body: { padding: 8, flex: 1, minHeight: 0, overflowY: 'auto' } }}
         >
           <Space direction="vertical" style={{ width: '100%' }}>
+            {groups.length > 0 && (
+              <Input
+                allowClear
+                size="small"
+                placeholder="搜索核对组名称"
+                prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+                value={groupKeyword}
+                onChange={(e) => setGroupKeyword(e.target.value)}
+              />
+            )}
             {groups.length === 0 && <Empty description="暂无核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
-            {groups.map((g) => (
+            {groups.length > 0 && filteredGroups.length === 0 && (
+              <Empty description={`无匹配「${groupKeyword}」的核对组`} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+            )}
+            {filteredGroups.map((g) => (
               <Card
                 key={g.id}
                 size="small"
@@ -479,10 +502,12 @@ export default function Groups() {
           </Space>
         </Card>
       </Col>
-      <Col span={17} xl={18}>
+      <Col span={17} xl={18} style={{ height: '100%' }}>
         {step === 'rows' ? (
         <Card
           title={current ? `比对关系配置 - ${current.name}` : '比对关系配置'}
+          style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+          styles={{ body: { flex: 1, minHeight: 0, overflowY: 'auto' } }}
           extra={
             <Space>
               <Button icon={<ReloadOutlined />} onClick={() => groupId && loadGroup(groupId)}>重置</Button>
@@ -524,6 +549,8 @@ export default function Groups() {
         ) : (
         <Card
           title={<span><span style={{ color: '#ff4d4f', marginRight: 4 }}>*</span>{current ? `物料外观提示 - ${current.name}` : '物料外观提示'}</span>}
+          style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+          styles={{ body: { flex: 1, minHeight: 0, overflowY: 'auto' } }}
           extra={
             <Space>
               {(hintDraft || Object.values(generatingHints).some(Boolean)) && (

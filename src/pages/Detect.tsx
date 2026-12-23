@@ -109,7 +109,7 @@ export default function Detect() {
                     </p>
                   )}
                   {detail.suggested_group_name && (
-                    <p>建议组名：{detail.suggested_group_name}，请管理员到电脑端「数据核对组」创建后重试</p>
+                    <p>建议组名：{detail.suggested_group_name}，可点右上角「数据核对组」新建后重试（需管理员权限）</p>
                   )}
                 </div>
               ),
@@ -125,7 +125,7 @@ export default function Detect() {
               content: (
                 <div className="auto-error-dialog">
                   <p>{detail.message || '组已创建但未配置比对行'}</p>
-                  <p>请到电脑端「数据核对组」完成行配置后重试</p>
+                  <p>可点右上角「数据核对组」完成比对关系配置后重试</p>
                 </div>
               ),
               confirmText: '知道了'
@@ -146,7 +146,12 @@ export default function Detect() {
   return (
     <div className="detect-page">
       <header className="detect-page__header">
-        <h1 className="detect-page__title">{PAGE_TITLE}</h1>
+        <div className="detect-page__title-row">
+          <h1 className="detect-page__title">{PAGE_TITLE}</h1>
+          <button type="button" className="detect-page__groups-entry" onClick={() => navigate('/groups')}>
+            数据核对组
+          </button>
+        </div>
         <p className="detect-page__subtitle detect-page__subtitle--warn">
           <ExclamationCircleFilled className="warn-tip-icon" />
           第一步（共两步）：扫描生产任务单二维码，一键创建批次并进入 AI 核验；重复扫码将自动恢复未关闭的批次
