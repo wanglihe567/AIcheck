@@ -305,8 +305,8 @@ export default function GroupManage() {
 
   // ---------------- 组管理（新建 / 编辑 / 复制 / 删除） ----------------
 
-  /** 复制源组的比对关系 + 外观提示到新组 */
-  const copyConfigTo = async (srcId: number, newGroupId: number) => {
+  /** 复制源组的比对关系到新组；withHints=false 时不复制外观提示（复制核对组场景） */
+  const copyConfigTo = async (srcId: number, newGroupId: number, withHints = true) => {
     const src = await fetchGroupDetail(srcId)
     const payload = (src.rows || [])
       .map((r) => {
@@ -320,6 +320,7 @@ export default function GroupManage() {
       .filter((o) => Object.keys(o).length > 0)
     if (payload.length) await saveGroupRowsApi(newGroupId, payload)
     let hintCount = 0
+    if (!withHints) return { rowCount: payload.length, hintCount }
     try {
       const hintData = await fetchAppearanceHints(srcId)
       const copied = Object.fromEntries(
@@ -391,9 +392,10 @@ export default function GroupManage() {
     setCopyingId(g.id)
     try {
       const created = await createGroup({ name: `${g.name}副本`, remark: g.remark })
-      const { rowCount, hintCount } = await copyConfigTo(g.id, created.id)
+      // 复制核对组仅复制比对关系，不复制外观提示
+      const { rowCount } = await copyConfigTo(g.id, created.id, false)
       Toast.show({
-        content: `已复制为「${created.name}」（${rowCount} 行比对${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
+        content: `已复制为「${created.name}」（${rowCount} 行比对，外观提示未复制）`
       })
       loadGroups(created.id)
     } catch (e: any) {
