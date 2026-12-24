@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Button, Checkbox, Dialog, Input, Popup, SafeArea, SearchBar, SpinLoading, TextArea, Toast
 } from 'antd-mobile'
@@ -27,6 +27,7 @@ type MetaDraft = { mode: 'create' | 'edit'; id?: number; name: string; remark: s
  */
 export default function GroupManage() {
   const navigate = useNavigate()
+  const loc = useLocation()
   const [view, setView] = useState<'list' | 'config'>('list')
   const [groups, setGroups] = useState<CoreGroup[]>([])
   const [listLoading, setListLoading] = useState(true)
@@ -78,6 +79,19 @@ export default function GroupManage() {
     checkCanManage().then(setWritable).catch(() => setWritable(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // 从扫一扫「该品牌花色未建组 → 去建组」跳转（?new=建议组名）时，自动打开新建弹层并预填组名，
+  // 默认勾选「复制默认核对组配置」，与 PC 端行为一致
+  const prefillOpened = useRef(false)
+  useEffect(() => {
+    if (prefillOpened.current) return
+    const suggested = new URLSearchParams(loc.search).get('new')
+    if (suggested) {
+      prefillOpened.current = true
+      setMeta({ mode: 'create', name: suggested, remark: '', copyDefault: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.search])
 
   const loadConfig = async (id: number) => {
     const seq = ++loadSeq.current

@@ -98,7 +98,8 @@ export default function Detect() {
       if (status === 409 && detail && typeof detail === 'object') {
         switch (detail.code) {
           case 'group_not_found':
-            Dialog.alert({
+            // 与 PC 端一致：提供「去建组」，跳转核对组页并预填建议组名（需管理员权限）
+            Dialog.confirm({
               title: '该品牌花色未建组',
               content: (
                 <div className="auto-error-dialog">
@@ -109,26 +110,32 @@ export default function Detect() {
                     </p>
                   )}
                   {detail.suggested_group_name && (
-                    <p>建议组名：{detail.suggested_group_name}，可点右上角「数据核对组」新建后重试（需管理员权限）</p>
+                    <p>建议组名：{detail.suggested_group_name}</p>
                   )}
                 </div>
               ),
-              confirmText: '知道了'
+              confirmText: '去建组',
+              cancelText: '知道了',
+              onConfirm: () =>
+                navigate(`/groups?new=${encodeURIComponent(detail.suggested_group_name || '')}`)
             })
             break
           case 'group_ambiguous':
             handleAmbiguous(detail)
             break
           case 'group_not_ready':
-            Dialog.alert({
+            // 与 PC 端一致：提供「去配置」，跳转核对组页完成比对行配置
+            Dialog.confirm({
               title: '核对组未配置比对行',
               content: (
                 <div className="auto-error-dialog">
                   <p>{detail.message || '组已创建但未配置比对行'}</p>
-                  <p>可点右上角「数据核对组」完成比对关系配置后重试</p>
+                  <p>请到「数据核对组」完成行配置后重试</p>
                 </div>
               ),
-              confirmText: '知道了'
+              confirmText: '去配置',
+              cancelText: '知道了',
+              onConfirm: () => navigate('/groups')
             })
             break
           default:
