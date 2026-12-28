@@ -11,12 +11,22 @@ import './detect.css'
 /** 页面标题，按业务替换 */
 const PAGE_TITLE = '初始化基线'
 
+// 任务单号暂存：去建组 / 去配置跳转后返回扫一扫时保留输入，可直接继续核验
+const SCAN_CODE_KEY = 'new_agent_scan_code'
+
 export default function Detect() {
   const navigate = useNavigate()
   // 扫一扫结果（任务单号）：确认后调 POST /batches/auto 一键创建批次 / 恢复现场
-  const [scanCode, setScanCode] = useState('')
+  const [scanCode, setScanCodeState] = useState(() => localStorage.getItem(SCAN_CODE_KEY) || '')
   const [scanning, setScanning] = useState(false)
   const [creating, setCreating] = useState(false)
+
+  /** 更新任务单号并同步暂存 */
+  const setScanCode = (v: string) => {
+    setScanCodeState(v)
+    if (v) localStorage.setItem(SCAN_CODE_KEY, v)
+    else localStorage.removeItem(SCAN_CODE_KEY)
+  }
 
   useEffect(() => {
     // 预热企微 JS-SDK，保证点击时已是就绪状态（iOS 需要同步可用的通道）
@@ -35,6 +45,7 @@ export default function Detect() {
     setCreating(true)
     try {
       const batch = await createBatch({ group_id: groupId, target_lot: '' })
+      localStorage.removeItem(SCAN_CODE_KEY)
       navigate(`/verify/${batch.id}`)
     } catch (e: any) {
       Toast.show({ icon: 'fail', content: detailText(e?.response?.data?.detail, '创建批次失败') })
@@ -91,6 +102,8 @@ export default function Detect() {
     setCreating(true)
     try {
       const batch = await createBatchAuto(orderNo)
+      // 批次创建成功，单号已落到批次上，清除暂存避免下次进入误恢复
+      localStorage.removeItem(SCAN_CODE_KEY)
       navigate(`/verify/${batch.id}`)
     } catch (e: any) {
       const status = e?.response?.status

@@ -254,14 +254,17 @@ export default function Groups() {
   }
 
   // 从工作台「该品牌花色未建组 → 去建组」跳转（?new=建议组名）时预填建组弹窗，
-  // 并默认勾选「复制默认核对组配置」，新建内容保持一致
+  // 并默认勾选「复制默认核对组配置」：仅复制比对关系，物料外观提示不复制（每个新组需重新上传）
   useEffect(() => {
     const suggested = new URLSearchParams(loc.search).get('new')
     if (suggested) openMeta('create', undefined, suggested, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /** 把源核对组的比对关系 + 外观提示复制到新组；返回 { rowCount, hintCount }，外观提示复制失败仅告警 */
+  /**
+   * 把源核对组的比对关系复制到新组；返回 { rowCount }。
+   * 物料外观提示一律不复制：外观与具体品牌花色绑定，每个新建 / 复制的核对组都需重新上传。
+   */
   const copyConfigTo = async (srcId: number, newGroupId: number) => {
     const src = await getGroup(srcId)
     // 行配置：cells 中各载体的 field_id 直接映射为新组的行 payload
@@ -276,18 +279,7 @@ export default function Groups() {
       })
       .filter((o: Record<string, number>) => Object.keys(o).length > 0)
     if (payload.length) await saveGroupRows(newGroupId, payload)
-    let hintCount = 0
-    try {
-      const hintData = await getAppearanceHints(srcId)
-      const srcHints: Record<string, string> = hintData?.appearance_hints || {}
-      const copied = Object.fromEntries(Object.entries(srcHints).filter(([, v]) => !!String(v || '').trim()))
-      hintCount = Object.keys(copied).length
-      if (hintCount) await saveAppearanceHints(newGroupId, copied)
-    } catch {
-      // 外观提示复制失败不阻塞整组复制，提示用户到新组补配
-      message.warning('比对关系已复制，但物料外观提示复制失败，请到新组中补配')
-    }
-    return { rowCount: payload.length, hintCount }
+    return { rowCount: payload.length }
   }
 
   const submitMeta = async () => {
@@ -295,12 +287,12 @@ export default function Groups() {
     try {
       if (metaModal?.mode === 'create') {
         const g = await createGroup({ name: v.name, remark: v.remark })
-        // 勾选复制默认配置：以默认核对组为模板，比对关系 + 外观提示保持一致
+        // 勾选复制默认配置：以默认核对组为模板预置比对关系，物料外观提示需在新组重新上传
         const template = copyDefault ? defaultTemplate : undefined
         if (template && template.id !== g.id) {
-          const { rowCount, hintCount } = await copyConfigTo(template.id, g.id)
+          const { rowCount } = await copyConfigTo(template.id, g.id)
           message.success(
-            `核对组已创建（已按「${template.name}」预置 ${rowCount} 行比对关系${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
+            `核对组已创建（已按「${template.name}」预置 ${rowCount} 行比对关系，物料外观请重新上传）`
           )
         } else {
           message.success('核对组已创建')
@@ -329,14 +321,14 @@ export default function Groups() {
     }
   }
 
-  /** 复制核对组：新组名称为「原名称 + 副本」，并同步复制比对关系配置（行内各物料字段映射） */
+  /** 复制核对组：新组名称为「原名称 + 副本」，同步复制比对关系配置（行内各物料字段映射），物料外观不复制 */
   const doCopy = async (g: GroupItem) => {
     setCopyingId(g.id)
     try {
       const created = await createGroup({ name: `${g.name}副本`, remark: g.remark })
-      const { rowCount, hintCount } = await copyConfigTo(g.id, created.id)
+      const { rowCount } = await copyConfigTo(g.id, created.id)
       message.success(
-        `已复制为「${created.name}」（${rowCount} 行比对关系${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
+        `已复制为「${created.name}」（${rowCount} 行比对关系，物料外观请重新上传）`
       )
       loadGroups(created.id)
     } catch (e) {
@@ -681,7 +673,7 @@ export default function Groups() {
               checked={copyDefault}
               onChange={(e) => setCopyDefault(e.target.checked)}
             >
-              复制「{defaultTemplate.name}」的比对关系与外观提示（推荐：新建内容与默认核对组保持一致，创建后可再调整）
+              复制「{defaultTemplate.name}」的比对关系（推荐：新建内容与默认核对组保持一致，物料外观需重新上传，创建后可再调整）
             </Checkbox>
           )}
         </Form>

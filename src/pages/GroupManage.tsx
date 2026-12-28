@@ -81,7 +81,7 @@ export default function GroupManage() {
   }, [])
 
   // 从扫一扫「该品牌花色未建组 → 去建组」跳转（?new=建议组名）时，自动打开新建弹层并预填组名，
-  // 默认勾选「复制默认核对组配置」，与 PC 端行为一致
+  // 默认勾选「复制默认核对组配置」：仅复制比对关系，物料外观提示不复制（每个新组需重新上传）
   const prefillOpened = useRef(false)
   useEffect(() => {
     if (prefillOpened.current) return
@@ -223,10 +223,12 @@ export default function GroupManage() {
       for (const c of hintCarriers) hintsPayload[c.code] = (hintView[c.code] || '').trim()
       await saveAppearanceHintsApi(groupId, hintsPayload)
       await saveGroupRowsApi(groupId, payload)
-      Toast.show({ icon: 'success', content: `已保存（${payload.length} 行比对关系 + 外观提示）` })
+      Toast.show({
+        icon: 'success',
+        content: `已保存（${payload.length} 行比对关系 + 外观提示），返回扫一扫`,
+        afterClose: () => navigate('/detect')
+      })
       setHintDraft(null)
-      setStep('rows')
-      loadGroups(groupId)
     } catch (e: any) {
       Toast.show({ icon: 'fail', content: e?.response?.data?.detail || '保存失败' })
     } finally {
@@ -305,8 +307,11 @@ export default function GroupManage() {
 
   // ---------------- 组管理（新建 / 编辑 / 复制 / 删除） ----------------
 
-  /** 复制源组的比对关系到新组；withHints=false 时不复制外观提示（复制核对组场景） */
-  const copyConfigTo = async (srcId: number, newGroupId: number, withHints = true) => {
+  /**
+   * 复制源组的比对关系到新组。
+   * 物料外观提示一律不复制：外观与具体品牌花色绑定，每个新建 / 复制的核对组都需重新上传。
+   */
+  const copyConfigTo = async (srcId: number, newGroupId: number) => {
     const src = await fetchGroupDetail(srcId)
     const payload = (src.rows || [])
       .map((r) => {
@@ -319,19 +324,7 @@ export default function GroupManage() {
       })
       .filter((o) => Object.keys(o).length > 0)
     if (payload.length) await saveGroupRowsApi(newGroupId, payload)
-    let hintCount = 0
-    if (!withHints) return { rowCount: payload.length, hintCount }
-    try {
-      const hintData = await fetchAppearanceHints(srcId)
-      const copied = Object.fromEntries(
-        Object.entries(hintData.appearance_hints).filter(([, v]) => !!String(v || '').trim())
-      )
-      hintCount = Object.keys(copied).length
-      if (hintCount) await saveAppearanceHintsApi(newGroupId, copied)
-    } catch {
-      Toast.show({ content: '比对关系已复制，外观提示复制失败，请到新组补配' })
-    }
-    return { rowCount: payload.length, hintCount }
+    return { rowCount: payload.length }
   }
 
   const submitMeta = async () => {
@@ -347,10 +340,10 @@ export default function GroupManage() {
         const g = await createGroup({ name, remark: meta.remark.trim() || undefined })
         const template = meta.copyDefault ? defaultTemplate : undefined
         if (template && template.id !== g.id) {
-          const { rowCount, hintCount } = await copyConfigTo(template.id, g.id)
+          const { rowCount } = await copyConfigTo(template.id, g.id)
           Toast.show({
             icon: 'success',
-            content: `已创建（按「${template.name}」预置 ${rowCount} 行比对${hintCount ? ` + ${hintCount} 项外观提示` : ''}）`
+            content: `已创建（按「${template.name}」预置 ${rowCount} 行比对，物料外观请重新上传）`
           })
         } else {
           Toast.show({ icon: 'success', content: '核对组已创建' })
@@ -393,9 +386,9 @@ export default function GroupManage() {
     try {
       const created = await createGroup({ name: `${g.name}副本`, remark: g.remark })
       // 复制核对组仅复制比对关系，不复制外观提示
-      const { rowCount } = await copyConfigTo(g.id, created.id, false)
+      const { rowCount } = await copyConfigTo(g.id, created.id)
       Toast.show({
-        content: `已复制为「${created.name}」（${rowCount} 行比对，外观提示未复制）`
+        content: `已复制为「${created.name}」（${rowCount} 行比对，物料外观请重新上传）`
       })
       loadGroups(created.id)
     } catch (e: any) {
@@ -452,7 +445,7 @@ export default function GroupManage() {
               onChange={(v) => setMeta({ ...meta, copyDefault: v })}
               className="gm-meta__copy"
             >
-              复制「{defaultTemplate.name}」的比对关系与外观提示（推荐）
+              复制「{defaultTemplate.name}」的比对关系（推荐，物料外观需重新上传）
             </Checkbox>
           )}
           <Button block color="primary" size="large" loading={metaSaving} onClick={submitMeta}>
