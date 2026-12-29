@@ -204,8 +204,9 @@ export default function VerifyConfig() {
   const [tab, setTab] = useState('rectify')
   const [rectifyRows, setRectifyRows] = useState<ConfigRow[]>([])
   const [releaseRows, setReleaseRows] = useState<ConfigRow[]>([])
-  const [loading, setLoading] = useState(false)
-  const [releaseLoading, setReleaseLoading] = useState(false)
+  // 首次挂载即拉取两个 tab 的数据，初值置 true 避免闪一下空表
+  const [loading, setLoading] = useState(true)
+  const [releaseLoading, setReleaseLoading] = useState(true)
 
   // 「录入整改」数据来自后端：{ items: [{ id, code, label, ... }] }，label 即异常原因
   const loadRectify = async () => {

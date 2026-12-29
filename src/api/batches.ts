@@ -44,11 +44,11 @@ export interface BatchBrief {
   created_at?: string
 }
 
-/** 批次列表（与 PC 端 /api/batches 一致，支持 status / page / size） */
+/** 批次列表（与 PC 端 /api/batches 一致，支持 status / pageNum / pageSize） */
 export async function fetchBatches(params?: {
   status?: string
-  page?: number
-  size?: number
+  pageNum?: number
+  pageSize?: number
 }): Promise<{ total: number; items: BatchBrief[] }> {
   const res: any = await request.get('/batches', { params })
   return { total: res.total ?? 0, items: res.items ?? [] }

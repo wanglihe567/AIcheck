@@ -28,7 +28,7 @@ export default function GroupSelect() {
       .catch(() => setError('数据核对组加载失败，请检查网络后重试'))
       .finally(() => setLoading(false))
     // 进行中的批次：失败时静默降级，不阻塞选组
-    fetchBatches({ size: 100 })
+    fetchBatches({ pageSize: 100 })
       .then((d) => setBatches(d.items))
       .catch(() => setBatches([]))
   }

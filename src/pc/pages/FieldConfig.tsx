@@ -34,7 +34,8 @@ export default function FieldConfig() {
   const { can } = useAuth()
   const writable = can('config:manage')
   const [fields, setFields] = useState<Record<string, MatField[]>>({})
-  const [loading, setLoading] = useState(false)
+  // 首次挂载即请求，初值置 true 避免闪一下空表
+  const [loading, setLoading] = useState(true)
   const [active, setActive] = useState('seal_sticker')
   const [editing, setEditing] = useState<MatField | null>(null)
   const [modalOpen, setModalOpen] = useState(false)

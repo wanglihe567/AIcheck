@@ -20,20 +20,29 @@ export default function Records() {
   const [stats, setStats] = useState<any>(null)
   const [status, setStatus] = useState<string>()
   const [detail, setDetail] = useState<any>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  // 首次挂载即请求，初值置 true 避免闪一下空表
+  const [loading, setLoading] = useState(true)
 
   const load = async () => {
-    setData(await listBatches({ status, page: 1, size: 50 }))
-    setStats(await getStats())
+    setLoading(true)
+    try {
+      setData(await listBatches({ status, pageNum: page, pageSize }))
+      setStats(await getStats())
+    } finally {
+      setLoading(false)
+    }
   }
-  useEffect(() => { load() }, [status])
+  useEffect(() => { load() }, [status, page, pageSize])
 
   const columns = [
     { title: '批次号', dataIndex: 'code', render: (v: string, r: any) => <a onClick={() => setDetail(r)}>{v}</a> },
     { title: '数据核对组', dataIndex: 'group_name', render: (v: string) => <Tag color="blue">{v || '—'}</Tag> },
     { title: '状态', dataIndex: 'status', render: (s: string) => <Tag color={statusTag(s).color}>{statusTag(s).text}</Tag> },
     { title: '结论', dataIndex: 'conclusion', render: (c: string) => c ? <Tag color={conclusionTag(c).color}>{conclusionTag(c).text}</Tag> : '—' },
-    { title: '生产批号', dataIndex: 'target_lot', render: (v: string) => v || '—' },
-    { title: 'GTIN', dataIndex: 'target_gtin', render: (v: string) => v || '—' },
+    // { title: '生产批号', dataIndex: 'target_lot', render: (v: string) => v || '—' },
+    // { title: 'GTIN', dataIndex: 'target_gtin', render: (v: string) => v || '—' },
     { title: '轮次', dataIndex: 'last_round', width: 70, render: (n: number) => n || 0 },
     { title: '创建人', dataIndex: 'creator' },
     { title: '创建时间', dataIndex: 'created_at', render: (v: string) => v?.replace('T', ' ').slice(0, 19) },
@@ -71,7 +80,8 @@ export default function Records() {
           <Space>
             <Select
               allowClear placeholder="按状态筛选" style={{ width: 160 }}
-              value={status} onChange={setStatus}
+              value={status}
+              onChange={(v) => { setStatus(v); setPage(1) }}
               options={[
                 { value: 'ready', label: '待核验' },
                 { value: 'passed', label: '通过(解锁)' }, { value: 'locked', label: '异常锁定' },
@@ -82,8 +92,15 @@ export default function Records() {
           </Space>
         }
       >
-        <Table rowKey="id" columns={columns as any} dataSource={data.items}
-          pagination={{ total: data.total, pageSize: 20 }} />
+        <Table rowKey="id" columns={columns as any} dataSource={data.items} loading={loading}
+          pagination={{
+            current: page,
+            pageSize,
+            total: data.total,
+            showSizeChanger: true,
+            showTotal: (t) => `共 ${t} 条`,
+            onChange: (p, ps) => { setPage(p); setPageSize(ps ?? 20) },
+          }} />
       </Card>
 
       <Drawer width={960} open={!!detail} onClose={() => setDetail(null)}

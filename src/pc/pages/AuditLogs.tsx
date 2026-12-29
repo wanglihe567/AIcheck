@@ -14,9 +14,26 @@ const ACTION_COLORS: Record<string, string> = {
 export default function AuditLogs() {
   const [data, setData] = useState<{ total: number; items: any[] }>({ total: 0, items: [] })
   const [action, setAction] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(30)
+  // 首次挂载即请求，初值置 true 避免闪一下空表
+  const [loading, setLoading] = useState(true)
 
-  const load = async () => setData(await listAuditLogs({ action, page: 1, size: 100 }))
-  useEffect(() => { load() }, [])
+  const load = async () => {
+    setLoading(true)
+    try {
+      setData(await listAuditLogs({ action, pageNum: page, pageSize }))
+    } finally {
+      setLoading(false)
+    }
+  }
+  useEffect(() => { load() }, [page, pageSize])
+
+  /** 查询：回到第一页重新拉取（已在第一页时直接刷新） */
+  const search = () => {
+    if (page === 1) load()
+    else setPage(1)
+  }
 
   return (
     <Card
@@ -27,10 +44,10 @@ export default function AuditLogs() {
             placeholder="按动作筛选，如 verify"
             value={action}
             onChange={(e) => setAction(e.target.value)}
-            onPressEnter={load}
+            onPressEnter={search}
             style={{ width: 200 }}
           />
-          <Button icon={<SearchOutlined />} onClick={load}>查询</Button>
+          <Button icon={<SearchOutlined />} onClick={search}>查询</Button>
           <Button icon={<ReloadOutlined />} onClick={load}>刷新</Button>
         </Space>
       }
@@ -39,7 +56,15 @@ export default function AuditLogs() {
         rowKey="id"
         size="small"
         dataSource={data.items}
-        pagination={{ total: data.total, pageSize: 30, showSizeChanger: false }}
+        loading={loading}
+        pagination={{
+          current: page,
+          pageSize,
+          total: data.total,
+          showSizeChanger: true,
+          showTotal: (t) => `共 ${t} 条`,
+          onChange: (p, ps) => { setPage(p); setPageSize(ps ?? 30) },
+        }}
         columns={[
           { title: '时间', dataIndex: 'created_at', width: 180, render: (v: string) => v?.replace('T', ' ').slice(0, 19) },
           { title: '操作人', dataIndex: 'username', width: 120 },

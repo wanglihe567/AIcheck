@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   Alert, Button, Card, Checkbox, Col, Empty, Form, Input, Modal, Popconfirm, Row, Select, Space,
-  Table, Tag, Tooltip, Typography, Upload, message,
+  Spin, Table, Tag, Tooltip, Typography, Upload, message,
 } from 'antd'
 import {
   ArrowLeftOutlined, ArrowRightOutlined, CopyOutlined, DeleteOutlined, EditOutlined, ExclamationCircleOutlined,
@@ -49,6 +49,8 @@ export default function Groups() {
   const [step, setStep] = useState<'rows' | 'hints'>('rows')
   const [rows, setRows] = useState<RowCells[]>([])
   const [loading, setLoading] = useState(false)
+  // 首次进入 / 刷新核对组列表时的 loading：列表未回来前不闪「暂无核对组」空态
+  const [listLoading, setListLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [metaModal, setMetaModal] = useState<{ mode: 'create' | 'edit'; id?: number } | null>(null)
   const [metaForm] = Form.useForm()
@@ -74,6 +76,7 @@ export default function Groups() {
 
   /** pickFirst：忽略当前选中，强制默认选中列表第一条（删除后使用） */
   const loadGroups = async (selectId?: number, pickFirst = false) => {
+    setListLoading(true)
     try {
       const data = await listGroups()
       setGroups(data.items)
@@ -87,6 +90,8 @@ export default function Groups() {
       }
     } catch (e) {
       message.error(errMsg(e))
+    } finally {
+      setListLoading(false)
     }
   }
 
@@ -440,7 +445,8 @@ export default function Groups() {
           style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
           styles={{ body: { padding: 8, flex: 1, minHeight: 0, overflowY: 'auto' } }}
         >
-          <Space direction="vertical" style={{ width: '100%' }}>
+          <Spin spinning={listLoading}>
+          <Space direction="vertical" style={{ width: '100%', minHeight: listLoading ? 160 : undefined }}>
             {groups.length > 0 && (
               <Input
                 allowClear
@@ -451,7 +457,7 @@ export default function Groups() {
                 onChange={(e) => setGroupKeyword(e.target.value)}
               />
             )}
-            {groups.length === 0 && <Empty description="暂无核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+            {groups.length === 0 && !listLoading && <Empty description="暂无核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             {groups.length > 0 && filteredGroups.length === 0 && (
               <Empty description={`无匹配「${groupKeyword}」的核对组`} image={Empty.PRESENTED_IMAGE_SIMPLE} />
             )}
@@ -483,7 +489,7 @@ export default function Groups() {
                         title="复制该核对组（含比对关系配置）"
                         onClick={() => doCopy(g)}
                       />
-                      <Popconfirm title="删除该核对组？" onConfirm={() => doDelete(g)}>
+                      <Popconfirm title="删除该核对组？" okText="确认" cancelText="取消" onConfirm={() => doDelete(g)}>
                         <Button size="small" type="text" danger icon={<DeleteOutlined />} />
                       </Popconfirm>
                     </Space>
@@ -492,6 +498,7 @@ export default function Groups() {
               </Card>
             ))}
           </Space>
+          </Spin>
         </Card>
       </Col>
       <Col span={17} xl={18} style={{ height: '100%' }}>
@@ -512,7 +519,11 @@ export default function Groups() {
           }
         >
           {!groupId ? (
-            <Empty description="请选择或新建一个数据核对组" />
+            listLoading ? (
+              <div style={{ textAlign: 'center', padding: 48 }}><Spin /></div>
+            ) : (
+              <Empty description="请选择或新建一个数据核对组" />
+            )
           ) : (
             <>
               <Alert
