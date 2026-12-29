@@ -34,6 +34,9 @@ interface GroupItem {
 
 type RowCells = Record<string, number | null>
 
+/** 外观提示非必填载体：包装盒正面（box_front）未配置不阻断保存 */
+const OPTIONAL_HINT_CODES = new Set(['box_front'])
+
 const EMPTY_ROW: RowCells = {
   seal_sticker: null, aluminum_foil: null, box: null, task_order: null, vendor_code: null,
 }
@@ -167,9 +170,9 @@ export default function Groups() {
   // 是否已配置：有非空描述文本即视为已配置（上传照片后已立即生成并回填）
   const hintConfigured = (code: string) => !!(hintView[code] || '').trim()
 
-  // 物料外观提示为必填项：任一载体未配置时，禁止保存核对组（与保存按钮联动）
+  // 物料外观提示必填项（box_front 除外）：任一必填载体未配置时，禁止保存核对组（与保存按钮联动）
   const missingHints = useMemo(
-    () => hintCarriers.filter((c) => !hintConfigured(c.code)),
+    () => hintCarriers.filter((c) => !OPTIONAL_HINT_CODES.has(c.code) && !hintConfigured(c.code)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [hintCarriers, hintView],
   )
@@ -585,7 +588,7 @@ export default function Groups() {
           <Alert
             type="info" showIcon style={{ marginBottom: 12 }}
             message="物料外观提示为必填项"
-            description="用于 AI 识别时区分物料；上传照片后立即进行 AI 生成并把描述回填到页面（可再手动编辑），三个载体均为必填；点击「保存」时才与文本描述、比对关系一起写库，未保存完成前不会更新服务端核对组数据。"
+            description="用于 AI 识别时区分物料；上传照片后立即进行 AI 生成并把描述回填到页面（可再手动编辑），除「包装盒正面」为选填外其余载体均为必填；点击「保存」时才与文本描述、比对关系一起写库，未保存完成前不会更新服务端核对组数据。"
           />
           {!groupId ? (
             <Empty description="请先选择数据核对组" image={Empty.PRESENTED_IMAGE_SIMPLE} />
@@ -609,7 +612,9 @@ export default function Groups() {
                         {hintView[c.code]}
                       </Typography.Paragraph>
                     ) : (
-                      <Tag color="error">未配置（必填）</Tag>
+                      <Tag color={OPTIONAL_HINT_CODES.has(c.code) ? 'warning' : 'error'}>
+                        {OPTIONAL_HINT_CODES.has(c.code) ? '未配置（选填）' : '未配置（必填）'}
+                      </Tag>
                     ),
                 },
                 ...(writable
@@ -706,7 +711,7 @@ export default function Groups() {
           showCount
           value={editHint?.value}
           onChange={(e) => setEditHint((p) => (p ? { ...p, value: e.target.value } : p))}
-          placeholder="描述该物料的外观特征（颜色、形状、印刷内容等）；该项为必填，清空后保存将视为未配置，需重新配置后才能保存"
+          placeholder={`描述该物料的外观特征（颜色、形状、印刷内容等）；${editHint && OPTIONAL_HINT_CODES.has(editHint.code) ? '该项为选填' : '该项为必填'}，清空后保存将视为未配置${editHint && OPTIONAL_HINT_CODES.has(editHint.code) ? '' : '，需重新配置后才能保存'}`}
         />
       </Modal>
 

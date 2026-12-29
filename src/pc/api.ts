@@ -181,7 +181,8 @@ export const getStats = () => api.get('/api/stats').then((r) => r.data)
 export const CARRIERS = [
   { code: 'seal_sticker', name: '封口贴' },
   { code: 'aluminum_foil', name: '铝箔' },
-  { code: 'box', name: '包装盒' },
+  { code: 'box', name: '包装盒背面' },
+  { code: 'box_front', name: '包装盒正面' },
   { code: 'task_order', name: '生产任务单' },
   { code: 'vendor_code', name: '厂商代码' },
 ]

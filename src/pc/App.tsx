@@ -4,6 +4,10 @@ import { ConfigProvider, Layout, Menu, Dropdown, Modal, Form, Input, message, Sp
 // Vite interop 后 default 导入会得到 { default: localeValues } 包装对象，
 // 导致 ConfigProvider 收到的 locale.Pagination 为 undefined，分页器文案回落为英文 "/ page"
 import zhCN from 'antd/es/locale/zh_CN'
+// DatePicker 面板的月份/星期名来自 dayjs locale（ConfigProvider 只管组件文案），需单独设为中文
+import dayjs from 'dayjs'
+import 'dayjs/locale/zh-cn'
+dayjs.locale('zh-cn')
 import 'antd/dist/reset.css'
 import './index.css'
 import {

@@ -4,3 +4,16 @@
 .fail-row > td:hover {
   background: #ffe7e3 !important;
 }
+
+/* 表头 th 的 font-weight:600 会级联到 Select 占位符 span（原生 input 控件不继承），
+   导致筛选下拉的 placeholder 比其他输入框粗/深，这里恢复常规字重保持一致 */
+.ant-table-thead .ant-select,
+.ant-table-thead .ant-picker {
+  font-weight: 400;
+}
+
+/* 带筛选控件的表头：antd 默认 th 垂直居中，导致无输入框的列（状态/结论/操作）
+   标题比有输入框的列偏低，统一改为顶部对齐使所有标题在同一基线 */
+.ant-table-thead > tr > th {
+  vertical-align: top;
+}
