@@ -97,12 +97,10 @@
   margin: 120px 0;
 }
 
+/* 底部确认按钮已移除，footer 仅作安全区占位：去掉白底与上阴影，避免空条 */
 .detect-page__footer {
   flex: 0 0 auto;
   margin: 0 -16px;
-  padding: 10px 16px;
-  background: #fff;
-  box-shadow: 0 -2px 10px rgba(31, 35, 41, 0.06);
 }
 
 /* ---------- 上传卡片 ---------- */

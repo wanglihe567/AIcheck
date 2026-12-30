@@ -18,6 +18,9 @@ export default function Detect() {
   const navigate = useNavigate()
   // 扫一扫结果（任务单号）：确认后调 POST /batches/auto 一键创建批次 / 恢复现场
   const [scanCode, setScanCodeState] = useState(() => localStorage.getItem(SCAN_CODE_KEY) || '')
+  // 手动输入模式：输入了单号（或恢复暂存输入）时，卡片内按钮变为「创建批次并进入AI核验」；
+  // 扫码模式下没有手动确认按钮，扫码成功直接调接口
+  const [manual, setManual] = useState(() => !!localStorage.getItem(SCAN_CODE_KEY))
   const [scanning, setScanning] = useState(false)
   const [creating, setCreating] = useState(false)
 
@@ -91,9 +94,10 @@ export default function Detect() {
    * 主入口：POST /batches/auto（按任务单号一键创建批次）。
    * 幂等：同任务单号存在未关闭批次时直接返回该批次（重复扫码 = 恢复现场）。
    * 成功返回体与批次详情一致，直接跳转聊天核验页。
+   * orderNoArg：扫码成功直接提交时显式传入（state 异步更新，不能依赖 scanCode）。
    */
-  const handleCreateBatch = async () => {
-    const orderNo = scanCode.trim()
+  const handleCreateBatch = async (orderNoArg?: string) => {
+    const orderNo = (orderNoArg ?? scanCode).trim()
     if (!orderNo) {
       Toast.show({ content: '请先扫描或输入任务单号' })
       return
@@ -197,47 +201,52 @@ export default function Detect() {
               <div className="scan-mode__row">
                 <Input
                   value={scanCode}
-                  onChange={setScanCode}
+                  onChange={(v) => { setScanCode(v); setManual(!!v.trim()) }}
                   placeholder="扫码结果会自动回填，也可手动输入"
                   clearable
                 />
-                <button type="button" className="scan-mode__clear" onClick={() => setScanCode('')} disabled={!scanCode}>
+                <button type="button" className="scan-mode__clear" onClick={() => { setScanCode(''); setManual(false) }} disabled={!scanCode}>
                   清空
                 </button>
               </div>
             </div>
 
             <div className="scan-mode__actions">
-              <Button block color="primary" fill="outline" size="large" onClick={() => setScanning(true)}>
-                打开扫一扫
-              </Button>
+              {manual ? (
+                // 手动输入模式：扫码按钮换成创建按钮，点击后才调接口
+                <Button
+                  block color="primary" size="large"
+                  loading={creating} disabled={!scanCode.trim() || creating}
+                  onClick={() => handleCreateBatch()}
+                >
+                  创建批次并进入AI核验
+                </Button>
+              ) : (
+                <Button block color="primary" fill="outline" size="large" onClick={() => setScanning(true)}>
+                  打开扫一扫
+                </Button>
+              )}
             </div>
           </div>
         </section>
       </main>
 
       <footer className="detect-page__footer">
-        <Button
-          block
-          color="primary"
-          size="large"
-          loading={creating}
-          disabled={!scanCode.trim() || creating}
-          onClick={handleCreateBatch}
-        >
-          创建批次并进入AI核验
-        </Button>
+        {/* 底部确认按钮已屏蔽：扫码成功直接调接口；手动输入时由卡片内按钮提交 */}
         <SafeArea position="bottom" />
       </footer>
 
-      {/* 扫一扫，识别后自动回填任务单号 */}
+      {/* 扫一扫：识别成功后直接调创建批次接口，无需再手动点击确认 */}
       <QrScanner
         visible={scanning}
         onClose={() => setScanning(false)}
         onResult={(text) => {
           setScanCode(text)
           setScanning(false)
-          Toast.show({ icon: 'success', content: '已回填任务单号' })
+          Toast.show({ icon: 'success', content: '已识别任务单号，正在创建批次…' })
+          // 自动提交失败时（如未建组/需选组）留在本页，卡片按钮已切换为「创建批次」可直接重试
+          setManual(true)
+          handleCreateBatch(text)
         }}
       />
     </div>

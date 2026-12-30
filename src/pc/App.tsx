@@ -132,8 +132,9 @@ function Shell() {
   }
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider theme="dark" width={220}>
+    // 两列布局：整体锁定视口高度不外溢滚动，左侧菜单固定，仅右侧内容区滚动
+    <Layout style={{ height: '100vh', overflow: 'hidden' }}>
+      <Sider theme="dark" width={220} style={{ overflow: 'hidden' }}>
         <div style={{ height: 56, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: 15, padding: '0 12px', textAlign: 'center' }}>
           外包装信息一致性
           <br />
@@ -147,8 +148,8 @@ function Shell() {
           onClick={(e) => nav(e.key)}
         />
       </Sider>
-      <Layout>
-        <Header style={{ background: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInline: 24 }}>
+      <Layout style={{ overflow: 'hidden' }}>
+        <Header style={{ background: '#fff', flex: '0 0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInline: 24 }}>
           <Typography.Text type="secondary">医疗器械外包量产现场 · 封口贴 / 铝箔 / 包装盒 / 任务单 / 厂商代码</Typography.Text>
           <Dropdown
             menu={{
@@ -165,7 +166,8 @@ function Shell() {
             </Space>
           </Dropdown>
         </Header>
-        <Content style={{ margin: 16 }}>
+        {/* 唯一滚动容器：页面内容超高时只在这块区域滚，表头 / 侧边栏保持不动 */}
+        <Content style={{ margin: 16, flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
           <Routes>
             <Route path="/" element={<Navigate to={can('batch:create') ? '/workbench' : '/records'} />} />
             <Route path="/workbench" element={<Workbench />} />
