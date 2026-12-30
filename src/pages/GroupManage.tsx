@@ -5,8 +5,8 @@ import {
 } from 'antd-mobile'
 import {
   CARRIERS, checkCanManage, createGroup, deleteGroupApi, fetchAppearanceHints, fetchGroupDetail,
-  fetchGroups, fetchMaterialFields, generateAppearanceHint, saveAppearanceHintsApi,
-  saveGroupRowsApi, updateGroup
+  fetchGroups, fetchKingdeeImages, fetchMaterialFields, generateAppearanceHint,
+  saveAppearanceHintsApi, saveGroupRowsApi, updateGroup
 } from '@/api/groups'
 import type { CoreGroup, MatField } from '@/api/groups'
 import { isCanceled, pickFile } from '@/utils/wework'
@@ -17,7 +17,10 @@ type RowCells = Record<string, number | null>
 const EMPTY_ROW: RowCells = Object.fromEntries(CARRIERS.map((c) => [c.code, null]))
 
 type Step = 'rows' | 'hints'
-type MetaDraft = { mode: 'create' | 'edit'; id?: number; name: string; remark: string; copyDefault: boolean }
+type MetaDraft = { mode: 'create' | 'edit'; id?: number; name: string; remark: string; copyDefault: boolean; orderNo?: string }
+
+/** 外观提示非必填载体：包装盒正面（box_front）未配置不阻断保存（与 PC 端一致） */
+const OPTIONAL_HINT_CODES = new Set(['box_front'])
 
 /**
  * 移动端「数据核对组」管理页（整合 PC 端 Groups 功能，按移动端交互整改）：
@@ -51,6 +54,10 @@ export default function GroupManage() {
   const [generatingHints, setGeneratingHints] = useState<Record<string, boolean>>({})
   const [configLoading, setConfigLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  // 金蝶任务单号（从扫一扫「去建组」带入）：点「下一步」保存比对关系时带上，后端同步自动生成外观提示
+  const [kingdeeOrder, setKingdeeOrder] = useState<string | undefined>()
+  // 「下一步」保存并自动生成外观提示中（后端同步生成较慢），驱动配置区 loading 遮罩
+  const [hintGenerating, setHintGenerating] = useState(false)
   // 字段选择弹层：当前编辑的行 / 载体
   const [picker, setPicker] = useState<{ rowIdx: number; carrier: string } | null>(null)
   const [pickerKeyword, setPickerKeyword] = useState('')
@@ -80,15 +87,19 @@ export default function GroupManage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // 从扫一扫「该品牌花色未建组 → 去建组」跳转（?new=建议组名）时，自动打开新建弹层并预填组名，
-  // 默认勾选「复制默认核对组配置」：仅复制比对关系，物料外观提示不复制（每个新组需重新上传）
+  // 从扫一扫「该品牌花色未建组 → 去建组」跳转（?new=建议组名&order=任务单号）时，
+  // 自动打开新建弹层并预填组名，默认勾选「复制默认核对组配置」；
+  // 仅复制比对关系，物料外观提示不复制（由金蝶单号自动生成或每个新组重新上传）
   const prefillOpened = useRef(false)
   useEffect(() => {
     if (prefillOpened.current) return
-    const suggested = new URLSearchParams(loc.search).get('new')
-    if (suggested) {
+    const sp = new URLSearchParams(loc.search)
+    const suggested = sp.get('new')
+    const order = sp.get('order') || undefined
+    if (suggested || order) {
       prefillOpened.current = true
-      setMeta({ mode: 'create', name: suggested, remark: '', copyDefault: true })
+      if (order) setKingdeeOrder(order)
+      setMeta({ mode: 'create', name: suggested || '', remark: '', copyDefault: true, orderNo: order })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.search])
@@ -151,8 +162,9 @@ export default function GroupManage() {
 
   const hintView = useMemo(() => ({ ...hints, ...(hintDraft || {}) }), [hints, hintDraft])
   const hintConfigured = (code: string) => !!(hintView[code] || '').trim()
+  // 必填校验排除选填载体（box_front）
   const missingHints = useMemo(
-    () => hintCarriers.filter((c) => !hintConfigured(c.code)),
+    () => hintCarriers.filter((c) => !OPTIONAL_HINT_CODES.has(c.code) && !hintConfigured(c.code)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [hintCarriers, hintView],
   )
@@ -204,9 +216,66 @@ export default function GroupManage() {
     return payload
   }
 
-  const goNext = () => {
-    if (!buildRowsPayload()) return
-    setStep('hints')
+  /**
+   * 建组后同步拉取金蝶包装图（POST /api/kingdee/images，后端取完才回，较慢）。
+   * 按 status 最终态提示，均不阻断建组；失败/直连模式回退手动上传老流程。
+   */
+  const applyKingdeeImages = async (orderNo: string) => {
+    try {
+      const res = await fetchKingdeeImages(orderNo)
+      if (res?.status === 'ready') {
+        Toast.show({ icon: 'success', content: `金蝶包装图已全部获取（${res.got}/${res.expected}）` })
+      } else if (res?.status === 'partial') {
+        Toast.show({ content: `金蝶包装图部分获取（${res.got}/${res.expected}），缺失的物料请手动上传` })
+      } else if (res?.status === 'failed') {
+        Toast.show({ icon: 'fail', content: '金蝶包装图获取失败，请手动上传' })
+      }
+      // disabled（金蝶直连模式未接 MCP）：静默走手动上传老流程
+    } catch {
+      Toast.show({ icon: 'fail', content: '金蝶包装图获取失败，请手动上传' })
+    }
+  }
+
+  /** 下一步：校验比对关系；带金蝶单号时保存行并同步触发生成外观提示，否则仅进入下一步（与以前一致） */
+  const goNext = async () => {
+    if (hintGenerating) return
+    const payload = buildRowsPayload()
+    if (!payload) return
+    // 无金蝶单号：行为与以前完全一致，仅进入外观提示步骤，写库留给「保存」按钮
+    if (!kingdeeOrder || !groupId) {
+      setStep('hints')
+      return
+    }
+    // 有单号：PUT /rows 带 kingdee_order_no，后端取完图并生成好提示才返回（较慢，不设超时）
+    setHintGenerating(true)
+    try {
+      const res: any = await saveGroupRowsApi(groupId, payload, kingdeeOrder)
+      applyHintsResult(res)
+      setStep('hints')
+    } catch (e: any) {
+      Toast.show({ icon: 'fail', content: e?.response?.data?.detail || '保存比对关系失败' })
+    } finally {
+      setHintGenerating(false)
+    }
+  }
+
+  /** 按同步响应里的 hints_status 最终态提示，并把生成好的 appearance_hints 回填到外观提示页面 */
+  const applyHintsResult = (res: any) => {
+    const status = res?.hints_status
+    if (res?.appearance_hints && Object.keys(res.appearance_hints).length) {
+      setHints((prev) => ({ ...prev, ...res.appearance_hints }))
+      setHintDraft(null)
+    }
+    if (status === 'ready') {
+      Toast.show({ icon: 'success', content: '外观提示词已自动生成' })
+    } else if (status === 'partial') {
+      Toast.show({ content: `外观提示部分生成，缺失的物料请手动补充${res?.hints_error ? `：${res.hints_error}` : ''}` })
+    } else if (status === 'failed') {
+      Toast.show({ icon: 'fail', content: `外观提示自动生成失败，请手动上传${res?.hints_error ? `：${res.hints_error}` : ''}` })
+    } else {
+      // null：没触发自动生成（没带单号 / 图未就绪 / 直连模式），走手动上传老流程
+      Toast.show({ content: '未触发自动生成，请手动上传物料外观提示' })
+    }
   }
 
   const doSave = async () => {
@@ -347,6 +416,11 @@ export default function GroupManage() {
           })
         } else {
           Toast.show({ icon: 'success', content: '核对组已创建' })
+        }
+        // 扫一扫带入任务单号：建组成功后同步取金蝶包装图（创建按钮 loading 持续到接口返回）
+        if (meta.orderNo) {
+          setKingdeeOrder(meta.orderNo)
+          await applyKingdeeImages(meta.orderNo)
         }
         setMeta(null)
         loadGroups(g.id)
@@ -491,7 +565,7 @@ export default function GroupManage() {
                 <div className="gm-empty"><p>无匹配「{keyword.trim()}」的核对组</p></div>
               )}
               {filteredGroups.map((g) => (
-              <div className="gm-card" key={g.id} onClick={() => loadGroups(g.id)}>
+              <div className="gm-card" key={g.id} onClick={() => { setKingdeeOrder(undefined); loadGroups(g.id) }}>
                 <div className="gm-card__head">
                   <span className="gm-card__name">{g.name}</span>
                   <span className="gm-card__arrow">›</span>
@@ -543,7 +617,7 @@ export default function GroupManage() {
           <span className="gm-step-line" />
           <span
             className={`gm-step${step === 'hints' ? ' gm-step--on' : ''}${step === 'rows' && writable ? ' gm-step--tap' : ''}`}
-            onClick={() => { if (step === 'rows' && writable) goNext() }}
+            onClick={() => { if (step === 'rows' && writable && !hintGenerating) goNext() }}
           >
             2 外观提示
           </span>
@@ -551,7 +625,12 @@ export default function GroupManage() {
       </header>
 
       <main className="gm-body">
-        {configLoading ? (
+        {hintGenerating ? (
+          <div className="gm-center">
+            <SpinLoading color="primary" />
+            <p style={{ marginTop: 12, color: '#1677ff' }}>外观提示词生成中，请稍候…</p>
+          </div>
+        ) : configLoading ? (
           <div className="gm-center"><SpinLoading color="primary" /></div>
         ) : step === 'rows' ? (
           <>
@@ -597,7 +676,7 @@ export default function GroupManage() {
         ) : (
           <>
             <p className="gm-note">
-              外观提示用于 AI 识别时区分物料，<b>全部载体必填</b>。上传照片后 AI 自动生成描述（可手动编辑），点击「保存」才写入核对组。
+              外观提示用于 AI 识别时区分物料，除「包装盒正面」为<b>选填</b>外其余载体必填。上传照片后 AI 自动生成描述（可手动编辑），点击「保存」才写入核对组。
             </p>
             {(hintDraft || generating) && <p className="gm-dirty">● 有未保存改动</p>}
             {hintCarriers.length === 0 ? (
@@ -611,6 +690,8 @@ export default function GroupManage() {
                       <span className="gm-hint__status gm-hint__status--doing">AI 生成中…</span>
                     ) : hintConfigured(c.code) ? (
                       <span className="gm-hint__status gm-hint__status--ok">已配置</span>
+                    ) : OPTIONAL_HINT_CODES.has(c.code) ? (
+                      <span className="gm-hint__status gm-hint__status--optional">未配置（选填）</span>
                     ) : (
                       <span className="gm-hint__status gm-hint__status--miss">未配置（必填）</span>
                     )}
@@ -644,7 +725,7 @@ export default function GroupManage() {
 
       <footer className="gm-footer">
         {step === 'rows' ? (
-          <Button block color="primary" size="large" disabled={!writable} onClick={goNext}>
+          <Button block color="primary" size="large" disabled={!writable || hintGenerating} loading={hintGenerating} onClick={goNext}>
             下一步：配置外观提示
           </Button>
         ) : (

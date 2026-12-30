@@ -133,8 +133,9 @@ export default function Detect() {
               ),
               confirmText: '去建组',
               cancelText: '知道了',
+              // 带上任务单号：建组后在「数据核对组」点确定时同步拉金蝶包装图，下一步自动生成外观提示
               onConfirm: () =>
-                navigate(`/groups?new=${encodeURIComponent(detail.suggested_group_name || '')}`)
+                navigate(`/groups?new=${encodeURIComponent(detail.suggested_group_name || '')}&order=${encodeURIComponent(orderNo)}`)
             })
             break
           case 'group_ambiguous':

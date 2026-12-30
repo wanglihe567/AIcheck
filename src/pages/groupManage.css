@@ -329,6 +329,10 @@
   color: #f53f3f;
 }
 
+.gm-hint__status--optional {
+  color: #ff8f1f;
+}
+
 .gm-hint__status--doing {
   color: #1677ff;
 }

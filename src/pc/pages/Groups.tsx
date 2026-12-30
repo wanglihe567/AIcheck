@@ -9,7 +9,7 @@ import {
   PlusOutlined, ReloadOutlined, SaveOutlined, SearchOutlined, UploadOutlined,
 } from '@ant-design/icons'
 import {
-  CARRIERS, createGroup, deleteGroup, errMsg, getAppearanceHints, getGroup, getMaterialFields,
+  CARRIERS, createGroup, deleteGroup, errMsg, fetchKingdeeImages, getAppearanceHints, getGroup, getMaterialFields,
   listGroups, saveAppearanceHints, saveGroupRows, updateGroup, uploadAppearanceHint,
 } from '../api'
 import { useAuth } from '../auth'
@@ -55,12 +55,19 @@ export default function Groups() {
   // 首次进入 / 刷新核对组列表时的 loading：列表未回来前不闪「暂无核对组」空态
   const [listLoading, setListLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [metaModal, setMetaModal] = useState<{ mode: 'create' | 'edit'; id?: number } | null>(null)
+  // orderNo：从工作台「去建组」带入的任务单号，建组成功后同步拉取金蝶包装图
+  const [metaModal, setMetaModal] = useState<{ mode: 'create' | 'edit'; id?: number; orderNo?: string } | null>(null)
+  // 建组弹窗「确定」提交中（含金蝶取图同步等待），驱动 confirmLoading
+  const [metaSubmitting, setMetaSubmitting] = useState(false)
   const [metaForm] = Form.useForm()
   // 正在复制的核对组 id（按钮 loading 用）
   const [copyingId, setCopyingId] = useState<number | null>(null)
   // 从工作台「该品牌花色未建组 → 去建组」进入时，新建组自动复制默认核对组的配置（比对关系 + 外观提示）
   const [copyDefault, setCopyDefault] = useState(false)
+  // 金蝶任务单号（从工作台带入）：点「下一步」保存比对关系时带上，后端据此同步自动生成外观提示
+  const [kingdeeOrder, setKingdeeOrder] = useState<string | undefined>()
+  // 「下一步」保存并自动生成外观提示中（后端同步生成较慢），驱动右侧区域 loading 遮罩
+  const [hintGenerating, setHintGenerating] = useState(false)
 
   // 物料外观提示（AI 识别区分物料用）：可配置载体清单 + 当前描述 + 生成/编辑态
   const [hintCarriers, setHintCarriers] = useState<{ code: string; name: string }[]>([])
@@ -206,11 +213,46 @@ export default function Groups() {
     return payload
   }
 
-  /** 下一步：仅校验比对关系即进入物料外观提示（外观提示不再卡住本步） */
-  const goNext = () => {
+  /** 下一步：校验比对关系；带金蝶单号时保存行并同步触发生成外观提示，否则仅进入下一步（与以前一致） */
+  const goNext = async () => {
     if (!groupId) return
-    if (!buildRowsPayload()) return
-    setStep('hints')
+    const payload = buildRowsPayload()
+    if (!payload) return
+    // 无金蝶单号：行为与以前完全一致，仅进入外观提示步骤，写库留给「保存」按钮
+    if (!kingdeeOrder) {
+      setStep('hints')
+      return
+    }
+    // 有单号：PUT /rows 带 kingdee_order_no，后端取完图并生成好提示才返回（较慢，不设超时）
+    setHintGenerating(true)
+    try {
+      const res = await saveGroupRows(groupId, payload, kingdeeOrder)
+      applyHintsResult(res)
+      setStep('hints')
+    } catch (e) {
+      message.error(errMsg(e))
+    } finally {
+      setHintGenerating(false)
+    }
+  }
+
+  /** 按同步响应里的 hints_status 最终态提示，并把生成好的 appearance_hints 回填到外观提示页面 */
+  const applyHintsResult = (res: any) => {
+    const status = res?.hints_status
+    if (res?.appearance_hints && Object.keys(res.appearance_hints).length) {
+      setHints((prev) => ({ ...prev, ...res.appearance_hints }))
+      setHintDraft(null)
+    }
+    if (status === 'ready') {
+      message.success('外观提示词已自动生成')
+    } else if (status === 'partial') {
+      message.warning(`外观提示部分生成，缺失的物料请手动补充${res?.hints_error ? `：${res.hints_error}` : ''}`)
+    } else if (status === 'failed') {
+      message.error(`外观提示自动生成失败，请手动上传${res?.hints_error ? `：${res.hints_error}` : ''}`)
+    } else {
+      // null：没触发自动生成（没带单号 / 图未就绪 / 直连模式），走手动上传老流程
+      message.info('未触发自动生成，请手动上传物料外观提示')
+    }
   }
 
   /** 保存（外观提示步骤）：外观提示为必填，全部完成后才更新核对组数据 */
@@ -253,19 +295,22 @@ export default function Groups() {
     return kw ? groups.filter((g) => g.name.includes(kw)) : groups
   }, [groups, groupKeyword])
 
-  const openMeta = (mode: 'create' | 'edit', g?: GroupItem, prefillName?: string, withDefaultCopy = false) => {
-    setMetaModal({ mode, id: g?.id })
+  const openMeta = (mode: 'create' | 'edit', g?: GroupItem, prefillName?: string, withDefaultCopy = false, orderNo?: string) => {
+    setMetaModal({ mode, id: g?.id, orderNo })
     setCopyDefault(mode === 'create' && withDefaultCopy)
     metaForm.resetFields()
     if (mode === 'edit' && g) metaForm.setFieldsValue({ name: g.name, remark: g.remark })
     if (mode === 'create' && prefillName) metaForm.setFieldsValue({ name: prefillName })
   }
 
-  // 从工作台「该品牌花色未建组 → 去建组」跳转（?new=建议组名）时预填建组弹窗，
+  // 从工作台「该品牌花色未建组 → 去建组」跳转（?new=建议组名&order=任务单号）时预填建组弹窗，
   // 并默认勾选「复制默认核对组配置」：仅复制比对关系，物料外观提示不复制（每个新组需重新上传）
   useEffect(() => {
-    const suggested = new URLSearchParams(loc.search).get('new')
-    if (suggested) openMeta('create', undefined, suggested, true)
+    const sp = new URLSearchParams(loc.search)
+    const suggested = sp.get('new')
+    const order = sp.get('order') || undefined
+    if (order) setKingdeeOrder(order)
+    if (suggested || order) openMeta('create', undefined, suggested || undefined, true, order)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -290,8 +335,35 @@ export default function Groups() {
     return { rowCount: payload.length }
   }
 
+  /**
+   * 建组后同步拉取金蝶包装图（POST /api/kingdee/images，后端取完才回，可能较慢）。
+   * 按返回 status 给不同提示，均不阻断建组流程；失败/直连模式回退手动上传老流程。
+   */
+  const applyKingdeeImages = async (orderNo: string) => {
+    try {
+      const res = await fetchKingdeeImages(orderNo)
+      switch (res?.status) {
+        case 'ready':
+          message.success(`金蝶包装图已全部获取（${res.got}/${res.expected}）`)
+          break
+        case 'partial':
+          message.warning(`金蝶包装图部分获取（${res.got}/${res.expected}），缺失的物料请手动上传${res.error ? `：${res.error}` : ''}`)
+          break
+        case 'failed':
+          message.error('金蝶包装图获取失败，请手动上传')
+          break
+        default:
+          // disabled（金蝶直连模式未接 MCP）等：不自动取图，直接走手动上传老流程
+          break
+      }
+    } catch (e) {
+      message.error('金蝶包装图获取失败，请手动上传')
+    }
+  }
+
   const submitMeta = async () => {
     const v = await metaForm.validateFields()
+    setMetaSubmitting(true)
     try {
       if (metaModal?.mode === 'create') {
         const g = await createGroup({ name: v.name, remark: v.remark })
@@ -305,6 +377,11 @@ export default function Groups() {
         } else {
           message.success('核对组已创建')
         }
+        // 工作台带入任务单号：建组成功后同步取金蝶包装图（确定按钮 loading 持续到接口返回）
+        if (metaModal.orderNo) {
+          setKingdeeOrder(metaModal.orderNo)
+          await applyKingdeeImages(metaModal.orderNo)
+        }
         setMetaModal(null)
         loadGroups(g.id)
       } else if (metaModal?.id) {
@@ -315,6 +392,8 @@ export default function Groups() {
       }
     } catch (e) {
       message.error(errMsg(e))
+    } finally {
+      setMetaSubmitting(false)
     }
   }
 
@@ -469,7 +548,7 @@ export default function Groups() {
                 key={g.id}
                 size="small"
                 hoverable
-                onClick={() => { setGroupId(g.id); loadGroup(g.id) }}
+                onClick={() => { setGroupId(g.id); setKingdeeOrder(undefined); loadGroup(g.id) }}
                 style={{
                   borderColor: g.id === groupId ? '#1677ff' : undefined,
                   background: g.id === groupId ? '#e6f4ff' : undefined,
@@ -504,7 +583,18 @@ export default function Groups() {
           </Spin>
         </Card>
       </Col>
-      <Col span={17} xl={18} style={{ height: '100%' }}>
+      <Col span={17} xl={18} style={{ height: '100%', position: 'relative' }}>
+        {hintGenerating && (
+          <div
+            style={{
+              position: 'absolute', inset: 0, zIndex: 10, background: 'rgba(255,255,255,0.75)',
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12,
+            }}
+          >
+            <Spin size="large" />
+            <div style={{ color: '#1677ff' }}>外观提示词生成中，请稍候…</div>
+          </div>
+        )}
         {step === 'rows' ? (
         <Card
           title={current ? `比对关系配置 - ${current.name}` : '比对关系配置'}
@@ -514,7 +604,7 @@ export default function Groups() {
             <Space>
               <Button icon={<ReloadOutlined />} onClick={() => groupId && loadGroup(groupId)}>重置</Button>
               {writable && (
-                <Button type="primary" icon={<ArrowRightOutlined />} onClick={goNext} disabled={!groupId}>
+                <Button type="primary" icon={<ArrowRightOutlined />} onClick={goNext} disabled={!groupId || hintGenerating} loading={hintGenerating}>
                   下一步
                 </Button>
               )}
@@ -675,6 +765,10 @@ export default function Groups() {
         open={!!metaModal}
         onOk={submitMeta}
         onCancel={() => setMetaModal(null)}
+        confirmLoading={metaSubmitting}
+        okText="确定"
+        cancelText="取消"
+        maskClosable={false}
         destroyOnClose
       >
         <Form form={metaForm} layout="vertical" style={{ marginTop: 12 }}>

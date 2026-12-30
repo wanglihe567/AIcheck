@@ -42,6 +42,30 @@ export async function fetchBaselineFromKingdee(groupId: number, taskId: string):
   return { lots: res.lots || [], gtins: res.gtins || [] }
 }
 
+/**
+ * 金蝶包装图状态（与 PC 端 /api/kingdee/images 一致）。
+ * ready=三张齐 / partial=部分 / failed=失败 / disabled=直连模式不取图。
+ */
+export interface KingdeeImagesResult {
+  order_no: string
+  status: 'ready' | 'partial' | 'failed' | 'disabled'
+  images?: Record<string, { carrier: string; url: string; size: number }>
+  got?: number
+  expected?: number
+  error?: string | null
+}
+
+/**
+ * 同步拉取金蝶包装图（POST /api/kingdee/images?order_no=...，权限 baseline:manage）。
+ * 后端取完才回，耗时较长，前端不设超时（timeout: 0）。
+ */
+export async function fetchKingdeeImages(orderNo: string): Promise<KingdeeImagesResult> {
+  return request.post('/kingdee/images', undefined, {
+    params: { order_no: orderNo },
+    timeout: 0
+  })
+}
+
 /** 上传基线照片并 AI 识别（与 PC 端同一接口）：task_order 任务单 / vendor_code 厂商代码 */
 export async function uploadBaseline(groupId: number, carrier: 'task_order' | 'vendor_code', file: File) {
   const fd = new FormData()
@@ -113,9 +137,21 @@ export async function deleteGroupApi(groupId: number) {
   return request.delete(`/groups/${groupId}`)
 }
 
-/** 保存比对关系行：payload 为 [{ 载体code: field_id, ... }, ...] */
-export async function saveGroupRowsApi(groupId: number, rows: Record<string, number>[]) {
-  return request.put(`/groups/${groupId}/rows`, { rows })
+/**
+ * 保存比对关系行：payload 为 [{ 载体code: field_id, ... }, ...]。
+ * 带 kingdeeOrderNo 时后端会同步自动生成物料外观提示（取完才回，较慢，不设超时），
+ * 返回组对象含 hints_status / hints_error / appearance_hints；不带则与以前完全一致。
+ */
+export async function saveGroupRowsApi(
+  groupId: number,
+  rows: Record<string, number>[],
+  kingdeeOrderNo?: string
+) {
+  return request.put(
+    `/groups/${groupId}/rows`,
+    kingdeeOrderNo ? { rows, kingdee_order_no: kingdeeOrderNo } : { rows },
+    kingdeeOrderNo ? { timeout: 0 } : undefined
+  )
 }
 
 /** 物料外观提示：可配置载体 + 当前描述 */

@@ -100,7 +100,8 @@ export default function Workbench() {
             ),
             okText: '去建组',
             cancelText: '知道了',
-            onOk: () => nav(`/groups?new=${encodeURIComponent(detail.suggested_group_name || '')}`),
+            // 带上任务单号：建组后在「数据核对组」点确定时同步拉取金蝶包装图
+            onOk: () => nav(`/groups?new=${encodeURIComponent(detail.suggested_group_name || '')}&order=${encodeURIComponent(no)}`),
           })
         } else if (detail.code === 'group_ambiguous') {
           handleAmbiguous(detail)

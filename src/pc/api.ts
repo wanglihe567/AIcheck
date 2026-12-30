@@ -87,8 +87,18 @@ export const updateGroup = (id: number, d: { name: string; remark?: string }) =>
 export const deleteGroup = (id: number) =>
   api.delete(`/api/groups/${id}`).then((r) => r.data)
 export const getGroup = (id: number) => api.get(`/api/groups/${id}`).then((r) => r.data)
-export const saveGroupRows = (id: number, rows: any[]) =>
-  api.put(`/api/groups/${id}/rows`, { rows }).then((r) => r.data)
+/**
+ * 保存比对关系。带 kingdeeOrderNo 时后端会同步自动生成物料外观提示（取完才回，较慢，不设超时），
+ * 返回组对象含 hints_status / hints_error / appearance_hints；不带则与以前完全一致。
+ */
+export const saveGroupRows = (id: number, rows: any[], kingdeeOrderNo?: string) =>
+  api
+    .put(
+      `/api/groups/${id}/rows`,
+      kingdeeOrderNo ? { rows, kingdee_order_no: kingdeeOrderNo } : { rows },
+      kingdeeOrderNo ? { timeout: 0 } : undefined,
+    )
+    .then((r) => r.data)
 export const getGroupBaseline = (id: number) =>
   api.get(`/api/groups/${id}/baseline`).then((r) => r.data)
 export const uploadBaseline = (groupId: number, carrier: string, file: File) => {
@@ -103,6 +113,15 @@ export const getTargetOptions = (groupId: number) =>
 /** 从金蝶按任务单号拉取基线（与移动端同一接口）：返回本次可选的批号 / GTIN */
 export const fetchBaselineFromKingdee = (groupId: number, orderNo: string) =>
   api.post(`/api/groups/${groupId}/baseline-from-kingdee`, { order_no: orderNo }).then((r) => r.data)
+/**
+ * 同步拉取金蝶包装图（POST /api/kingdee/images?order_no=...，权限 baseline:manage）。
+ * 后端取完才回，耗时较长，前端不设超时（timeout: 0）。
+ * 返回 { order_no, status: ready|partial|failed|disabled, images, got, expected, error }。
+ */
+export const fetchKingdeeImages = (orderNo: string) =>
+  api
+    .post('/api/kingdee/images', undefined, { params: { order_no: orderNo }, timeout: 0 })
+    .then((r) => r.data)
 
 // ---------------- 物料外观提示（AI 识别区分物料用） ----------------
 export const getAppearanceHints = (groupId: number) =>
