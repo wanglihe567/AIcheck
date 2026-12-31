@@ -246,12 +246,13 @@ export default function GroupManage() {
       setStep('hints')
       return
     }
-    // 有单号：PUT /rows 带 kingdee_order_no，后端取完图并生成好提示才返回（较慢，不设超时）
+    // 有单号：先进入外观提示步骤，再在该页 loading；PUT /rows 带 kingdee_order_no，
+    // 后端取完图并生成好提示才返回（较慢，不设超时），成功后把提示回填到本页
+    setStep('hints')
     setHintGenerating(true)
     try {
       const res: any = await saveGroupRowsApi(groupId, payload, kingdeeOrder)
       applyHintsResult(res)
-      setStep('hints')
     } catch (e: any) {
       Toast.show({ icon: 'fail', content: e?.response?.data?.detail || '保存比对关系失败' })
     } finally {
@@ -730,13 +731,13 @@ export default function GroupManage() {
           </Button>
         ) : (
           <div className="gm-footer__row">
-            <Button size="large" fill="outline" className="gm-footer__half" onClick={() => setStep('rows')}>
+            <Button size="large" fill="outline" className="gm-footer__half" disabled={hintGenerating} onClick={() => setStep('rows')}>
               上一步
             </Button>
             <Button
               size="large" color="primary" className="gm-footer__half"
               loading={saving}
-              disabled={!writable || missingHints.length > 0 || generating}
+              disabled={!writable || missingHints.length > 0 || generating || hintGenerating}
               onClick={doSave}
             >
               保存
