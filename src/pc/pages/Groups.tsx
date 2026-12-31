@@ -223,12 +223,13 @@ export default function Groups() {
       setStep('hints')
       return
     }
-    // 有单号：PUT /rows 带 kingdee_order_no，后端取完图并生成好提示才返回（较慢，不设超时）
+    // 有单号：先进入外观提示步骤，再在该页 loading；PUT /rows 带 kingdee_order_no，
+    // 后端取完图并生成好提示才返回（较慢，不设超时），成功后把提示回填到本页
+    setStep('hints')
     setHintGenerating(true)
     try {
       const res = await saveGroupRows(groupId, payload, kingdeeOrder)
       applyHintsResult(res)
-      setStep('hints')
     } catch (e) {
       message.error(errMsg(e))
     } finally {
@@ -619,6 +620,7 @@ export default function Groups() {
             )
           ) : (
             <>
+              {/* 比对关系说明条已隐藏
               <Alert
                 type="info"
                 showIcon
@@ -626,6 +628,7 @@ export default function Groups() {
                 message="以「行」为单位配置跨物料比对关系"
                 description="每行选择需要互相比对的字段：AI 核验时同一行中各物料的字段值必须一致（数值/日期/包含按字段匹配方式归一化）；留空的物料列不参与该行比对。例：第1行 封口贴·系列名称 = 铝箔·Name = 任务单·图案名称 = 厂商代码·系列/图案名称。带「多值列」的字段（任务单生产批号列、厂商代码GTIN列）按成员包含判定：其他物料的值存在于该列即可。同一物料列中的字段只能出现在一行中，已被其他行选用的字段会自动从下拉选项里过滤掉。"
               />
+              */}
               <Table
                 rowKey={(_, idx) => String(idx)}
                 size="small"
